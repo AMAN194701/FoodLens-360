@@ -1,0 +1,54 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+*.pem
+*.key
+.aws/
+
+# Frontend dependencies and output
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+*.tsbuildinfo
+*.log
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Local service state
+.wrangler/
+supabase/.temp/
+supabase/.branches/
+
+# Local datasets, uploads, and model artifacts
+/data/local/
+/datasets/local/
+/uploads/
+/artifacts/
+/models/checkpoints/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+
+# OS and editor files
+.DS_Store
+.idea/
+*.swp
