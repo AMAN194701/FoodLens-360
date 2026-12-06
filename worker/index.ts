@@ -1,0 +1,138 @@
+import { imageMime } from '../shared/image-format.ts';
+import { analysisPath, maxPhotoBytes, maxPhotos } from '../shared/packaged-food.ts';
+import { analyzeImages, GeminiError, prioritizeSummary } from './gemini.ts';
+import type { GeminiFailure } from './gemini.ts';
+
+type Env = { GEMINI_API_KEY?: string };
+const maxBodyBytes = maxPhotoBytes * maxPhotos + 64 * 1024;
+
+class RequestError extends Error {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function json(body: unknown, status = 200, headers?: HeadersInit) {
+  const responseHeaders = new Headers(headers);
+  responseHeaders.set('Cache-Control', 'no-store');
+  responseHeaders.set('X-Content-Type-Options', 'nosniff');
+  return Response.json(body, { status, headers: responseHeaders });
+}
+
+async function readImages(request: Request) {
+  const contentType = request.headers.get('Content-Type') ?? '';
+  if (!/^multipart\/form-data\s*;/i.test(contentType) || !request.body) {
+    throw new RequestError(415, 'Submit images as multipart form data.');
+  }
+  if (Number(request.headers.get('Content-Length')) > maxBodyBytes) {
+    throw new RequestError(413, 'This submission is too large. Choose fewer photos.');
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBodyBytes) {
+        await reader.cancel();
+        throw new RequestError(413, 'This submission is too large. Choose fewer photos.');
+      }
+      chunks.push(new Uint8Array(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const form = await new Response(new Blob(chunks), { headers: { 'Content-Type': contentType } }).formData();
+  const files = form.getAll('images');
+  if (!files.length || files.length > maxPhotos || [...form.keys()].some((name) => name !== 'images')) {
+    throw new RequestError(400, `Submit one to ${maxPhotos} photos of a single product.`);
+  }
+
+  return Promise.all(files.map(async (file) => {
+    if (typeof file === 'string' || !file.size) throw new RequestError(400, 'A submitted photo is empty.');
+    if (file.size > maxPhotoBytes) throw new RequestError(413, 'A submitted photo is too large.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const mimeType = imageMime(bytes);
+    if (!mimeType || file.type !== mimeType) throw new RequestError(415, 'Use a JPEG, PNG, or WebP image.');
+    return { mimeType, bytes };
+  }));
+}
+
+function retrySeconds(retryAfter?: string) {
+  if (!retryAfter) return 60;
+  const time = /^\d+$/.test(retryAfter) ? Number(retryAfter) : Math.ceil((Date.parse(retryAfter) - Date.now()) / 1000);
+  return Number.isFinite(time) && time > 0 ? Math.min(time, 86400) : 60;
+}
+
+const geminiFailures: Record<Exclude<GeminiFailure, 'quota'>, { status: number; error: string }> = {
+  credentials: { status: 502, error: 'Gemini rejected the API key. Check the key and its restrictions in Google AI Studio, then restart the Worker.' },
+  access: { status: 502, error: 'This Gemini project cannot access the configured model. Check free-tier access in Google AI Studio.' },
+  request: { status: 502, error: 'Gemini rejected the analysis request. See the local Worker log for the reason.' },
+  connection: { status: 502, error: 'The Worker could not connect to Gemini. Check its network connection and logs, then retry.' },
+  timeout: { status: 504, error: 'Gemini took too long to respond. Retry with fewer photos.' },
+  blocked: { status: 422, error: 'Gemini declined this image. Try a photo cropped to the package label.' },
+  response: { status: 502, error: 'Gemini did not return usable label data. Retry with one clear label photo.' },
+  unavailable: { status: 503, error: 'Gemini is temporarily unavailable. Try again in a moment.' },
+};
+
+export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.pathname !== analysisPath) return json({ error: 'Endpoint not found.' }, 404);
+  if (request.method !== 'POST') return json({ error: 'Use POST to submit photos.' }, 405, { Allow: 'POST' });
+
+  const origin = request.headers.get('Origin');
+  if (request.headers.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== url.origin)) {
+    return json({ error: 'Submit photos from the FoodLens page.' }, 403);
+  }
+  const key = env.GEMINI_API_KEY?.trim();
+  if (!key) return json({ code: 'gemini_missing_key', error: 'The analysis service is missing its Gemini API key. Check the Worker configuration.' }, 503);
+
+  let images;
+  try {
+    images = await readImages(request);
+  } catch (error) {
+    return error instanceof RequestError
+      ? json({ error: error.message }, error.status)
+      : json({ error: 'The photos could not be read. Choose them again and retry.' }, 400);
+  }
+
+  try {
+    const result = await analyzeImages(images, key, send);
+    if (result.status !== 'success') return json(result);
+    const summaryOrder = await prioritizeSummary(result, key, send);
+    return json(summaryOrder.length ? { ...result, summaryOrder } : result);
+  } catch (error) {
+    const reference = crypto.randomUUID();
+    if (error instanceof GeminiError) {
+      console.warn('Gemini analysis failed', {
+        reference, kind: error.kind, reason: error.reason, upstreamStatus: error.upstreamStatus,
+      });
+      const code = `gemini_${error.kind}`;
+      if (error.kind === 'quota') {
+        const retryAfter = retrySeconds(error.retryAfter);
+        return json({
+          code, reference,
+          error: 'Gemini’s free-tier request limit was reached. Try again later. If the daily quota is exhausted, wait for it to reset.',
+          retryAfter,
+        }, 429, { 'Retry-After': String(retryAfter) });
+      }
+      const failure = geminiFailures[error.kind];
+      return json({ code, reference, error: failure.error }, failure.status);
+    }
+    console.warn('Packaged analysis failed', { reference, reason: 'INTERNAL_ERROR' });
+    return json({ code: 'analysis_internal', reference, error: 'FoodLens could not finish the analysis. Check the Worker log and retry.' }, 500);
+  }
+}
+
+export default {
+  fetch(request: Request, env: Env) {
+    return handleRequest(request, env);
+  },
+};

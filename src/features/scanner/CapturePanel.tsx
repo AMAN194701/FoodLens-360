@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { Camera, ImagePlus, ShieldCheck } from 'lucide-react';
 import { IconTile, Panel } from '../../components/ui';
 import { CameraPreview } from './CameraPreview';
+import { PackagedAnalysis } from './PackagedAnalysis';
 import { imageAccept, validateImage } from './images';
 import { useCamera } from './useCamera';
 
@@ -20,8 +21,9 @@ function PhotoPreview({ file }: { file: File }) {
   return url ? <img src={url} alt={`Preview of ${file.name}`} /> : null;
 }
 
-export function CapturePanel({ hint }: { hint: string }) {
+export function CapturePanel({ hint, packaged }: { hint: string; packaged: boolean }) {
   const [photos, setPhotos] = useState<Photo[]>([]);
+  const files = useMemo(() => photos.map(({ file }) => file), [photos]);
   const [feedback, setFeedback] = useState('');
   const [errors, setErrors] = useState<{ id: number; message: string }[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -151,10 +153,10 @@ export function CapturePanel({ hint }: { hint: string }) {
         <section className="mt-5" aria-label="Selected photos">
           <h3 className="font-semibold">Selected photos ({photos.length})</h3>
           <ul className="photo-grid">
-            {photos.map(({ id, file }) => (
+            {photos.map(({ id, file }, index) => (
               <li className="photo-card" key={id}>
                 <PhotoPreview key={file.name + file.lastModified} file={file} />
-                <p className="photo-name">{file.name}</p>
+                <p className="photo-name">{packaged && `Photo ${index + 1} · `}{file.name}</p>
                 <div className="photo-actions">
                   <button type="button" className="button secondary" aria-label={`Replace ${file.name}`} onClick={() => {
                     replacementId.current = id;
@@ -172,7 +174,9 @@ export function CapturePanel({ hint }: { hint: string }) {
           </ul>
         </section>
       )}
-      <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> Photos stay in this browser session. Image analysis is unavailable.</p>
+      {packaged ? <PackagedAnalysis files={files} /> : (
+        <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> Photos stay in this browser session. Image analysis is unavailable for this mode.</p>
+      )}
     </Panel>
   );
 }

@@ -9,9 +9,11 @@ FoodLens 360 helps shoppers compare packaged foods and helps people who eat Indi
 | Feature | Expected behavior |
 | --- | --- |
 | Packaged scanning | Scan a barcode to find a candidate product. Confirm variant and pack size, allow a label photo or manual entry, and review extracted fields before accepting them. |
+| Packaged label photo analysis | Submit up to five photos of one packaged product after seeing the Gemini disclosure. Show readable label transcriptions with units, serving bases, and source photos. Mark unsupported fields unknown. Ask for separate scans when product identities conflict. Offer confirmation for uncertain matches and keep those readings separate by photo. |
 | Indian cooked food recognition | Suggest supported dishes, including regional names where available. Let users correct dishes, split a mixed plate, and confirm each portion before estimating nutrition. |
 | Freshness detection | Flag visible cues for supported produce and offer an inconclusive result for weak evidence. Display that a photo cannot establish food safety or detect invisible contamination. |
-| Nutrition analysis | Show energy, macronutrients, and available nutrients with evidence status per field. Preserve per-serving and per-100 g or per-100 mL bases and show the effect of portion changes. |
+| Consumer result summary | Show concise guidance based on readable label evidence, with allergens and package warnings visible above expandable detail cards. Deduplicate matching evidence and flag conflicts. Offer clearly labeled portion calculations when the printed basis and serving size support them. |
+| Nutrition analysis | Show every readable declared nutrient, grouped by category, with its printed amount, units, basis, and evidence. Keep printed RDA percentages separate from amounts. Ask for a clearer label photo when no amount can be read. Preserve bases for future portion calculations. |
 | Personalized food score | Explain how available evidence and profile goals affect the score. Show incomplete inputs and withhold the score if required inputs are missing. Keep allergens visible independently. |
 | Allergen warnings | Highlight declared ingredients and precautionary statements separately. Flag unreadable or missing information and prompt users to check the package. Unknown information never produces a safe-to-eat result. |
 | Product comparison | Compare like units and serving bases side by side, including evidence status, ingredients, and available prices. |

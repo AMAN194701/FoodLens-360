@@ -29,7 +29,7 @@ export function Scanner({ freshnessOnly = false }: { freshnessOnly?: boolean }) 
           ))}
         </fieldset>
       )}
-      <CapturePanel key={mode.id} hint={mode.hint} />
+      <CapturePanel key={mode.id} hint={mode.hint} packaged={mode.id === 'packaged'} />
     </>
   );
 }

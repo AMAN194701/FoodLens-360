@@ -1,3 +1,5 @@
+import { imageMime } from '../../../shared/image-format';
+
 export const imageAccept = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
 export const imageLimit = 10 * 1024 * 1024;
 
@@ -7,11 +9,7 @@ export async function validateImage(file: File): Promise<string | undefined> {
 
   try {
     const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-    const jpeg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-    const png = [137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte);
-    const webp = String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF'
-      && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP';
-    if (!jpeg && !png && !webp) return 'Choose a JPEG, PNG, or WebP image.';
+    if (!imageMime(bytes)) return 'Choose a JPEG, PNG, or WebP image.';
 
     const url = URL.createObjectURL(file);
     try {
