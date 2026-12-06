@@ -1,6 +1,6 @@
 # FoodLens 360 development standards
 
-Read the [PRD](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), and [roadmap](docs/ROADMAP.md) before changing shared behavior. Update those documents when a change affects scope, interfaces, or rollout. The initial repository is documentation-only.
+Read the [PRD](docs/PRD.md), [architecture](docs/ARCHITECTURE.md), and [roadmap](docs/ROADMAP.md) before changing shared behavior. Update those documents when a change affects scope, interfaces, or rollout. Run `npm run build` to type-check and bundle the current frontend.
 
 ## Code and dependencies
 

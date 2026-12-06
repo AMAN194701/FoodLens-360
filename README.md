@@ -16,7 +16,20 @@ A **Verified label** value has been checked against a readable label for the exa
 
 The proposed demo covers a packaged-food scan with label review, allergen information and a comparison, followed by a cooked-meal scan with dish and portion confirmation, an estimate, and a diary entry. The planned interface uses React, TypeScript, and Tailwind CSS. Supabase handles accounts and data, Cloudflare hosts the web app and API entry point, and Python models and the Gemini API support recognition and coaching.
 
-The project is in the documentation phase. Setup and run commands will arrive with the application.
+## Run the frontend locally
+
+Use Node.js 20.19+ on the 20.x line or Node.js 22.12 or newer, and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open the address printed by Vite, typically `http://localhost:5173`. Run `npm run build` to type-check and create the production bundle in `dist/`. Run `npm run preview` to serve that build locally.
+
+The React frontend includes all eight workspace pages. The scanner supports multiple JPEG, PNG, or WebP photos up to 10 MB each through the file picker or drag and drop. Open the live camera on HTTPS or localhost and grant camera permission. For camera testing from a phone, use an HTTPS frontend URL. The file picker works independently of camera permission. Photos stay in the current scan session, and the scanner does not analyze them. The other pages use labeled demonstration data. No API credentials, database configuration, or environment variables are needed.
+
+Reusable components and the navigation shell live in `src/components/`, route views in `src/pages/`, and sample records in `src/data/`.
 
 ## Project documents
 
