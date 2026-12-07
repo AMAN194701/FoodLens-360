@@ -3,9 +3,12 @@ import { ShieldCheck, Sparkles } from 'lucide-react';
 import { maxPhotos } from '../../../shared/packaged-food';
 import type { Analysis } from '../../../shared/packaged-food';
 import { AnalysisResult } from './AnalysisResult';
+import { ProfileSelector } from '../profiles/ProfileSelector';
+import { useProfiles } from '../profiles/ProfileProvider';
 import { AnalysisRequestError, submitPhotos } from './submitPhotos';
 
 export function PackagedAnalysis({ files }: { files: File[] }) {
+  const { storageUnavailable } = useProfiles();
   const [result, setResult] = useState<Analysis>();
   const [error, setError] = useState('');
   const [reference, setReference] = useState<string>();
@@ -63,6 +66,10 @@ export function PackagedAnalysis({ files }: { files: File[] }) {
     <div className="analysis-controls">
       <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> When you choose Analyze Product, your selected photos are sent to Google Gemini. Gemini may also prioritize short label highlights. Health profiles are excluded. Google may use free-tier submissions to improve its products. Keep personal details out of photos.</p>
       <p className="muted mt-2">Use up to {maxPhotos} sharp photos of one product. Include the front and readable nutrition and ingredient labels, with overlapping package details if possible.</p>
+      <div className="mt-4">
+        <ProfileSelector manageLink />
+        {storageUnavailable && <p className="muted mt-1" role="status">Browser storage is unavailable. Profile changes may be lost on reload.</p>}
+      </div>
       <div className="mt-4 flex flex-wrap gap-3">
         <button type="button" className="button primary" disabled={loading || !!retryUntil || !files.length || files.length > maxPhotos} onClick={() => void analyze()}>
           <Sparkles size={18} aria-hidden="true" /> {error ? 'Retry analysis' : 'Analyze Product'}

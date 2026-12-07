@@ -275,3 +275,52 @@ test('matching photos with conflicting package-specific values preserve both sou
   assert.equal(result.readings.some(({ field }) => field === 'mrp'), false);
   assert.deepEqual(result.conflicts.find(({ field }) => field === 'mrp').sources.map(({ photo, value }) => [photo, value]), [[1, '80'], [2, '90']]);
 });
+
+test("Women's Plus printed GMS heading reaches scoring and summary through the Worker", async () => {
+  const { foodLensMatch } = await import('../src/features/profiles/match-score.ts');
+  const { buildSummary } = await import('../shared/product-summary.ts');
+  const printed = 'PER 100 GMS';
+  const scan = { ...photo(1,[observation('product_name',"Horlicks Women's Plus")]), nutritionTables:[
+    {headings:[printed],rows:[
+      {label:'PROTEIN',unit:'GMS',cells:['15']},
+      {label:'Total Carbohydrate',unit:'g',cells:['68.2']},
+      {label:'Total sugars',unit:'g',cells:['28']},
+    ]},
+  ] };
+  const response = await handleRequest(request(), { GEMINI_API_KEY:'mock-key' }, async (_url, init) =>
+    JSON.parse(init.body).contents[0].parts.some(({inlineData}) => inlineData) ? gemini(report(scan)) : new Response(null,{status:429}));
+  assert.equal(response.status,200);
+  const label = await response.json();
+  assert.ok(isAnalysis(label,1));
+  assert.deepEqual(label.nutrients.map(({id,value,basis})=>[id,value,basis]),[
+    ['protein',15,printed],['carbohydrates',68.2,printed],['sugars',28,printed],
+  ]);
+  const balanced = foodLensMatch(label,[]);
+  assert.equal(balanced.basis,'hundred_g');
+  assert.equal(balanced.completeness.count,1);
+  assert.equal(balanced.status,'insufficient');
+  assert.match(balanced.reason,/fibre.*added sugars/i);
+  const highProtein = foodLensMatch(label,['high_protein']);
+  assert.ok(highProtein.completeness.percent > balanced.completeness.percent);
+  assert.match(buildSummary(label,['high_protein']).overview,/protein/i);
+  assert.ok(buildSummary(label).points.some(({kind,text})=>kind==='consider' && /28 g of total sugar/.test(text)));
+  assert.doesNotMatch(buildSummary(label).guidance,/scan a clearer/);
+});
+
+test("explicit zero added sugars remains distinct from total sugars on a GMS heading", async () => {
+  const { foodLensMatch } = await import('../src/features/profiles/match-score.ts');
+  const label = normalizeAnalysis(report({
+    ...photo(1, [observation('product_name', 'Example fortified powder')]),
+    nutritionTables:[{headings:['PER 100 GMS'],rows:[
+      {label:'Protein',unit:'g',cells:['15']}, {label:'Dietary fibre',unit:'g',cells:['6']},
+      {label:'Sodium',unit:'mg',cells:['100']}, {label:'Saturated fat',unit:'g',cells:['1']},
+      {label:'Total sugars',unit:'g',cells:['28']}, {label:'Added sugars',unit:'g',cells:['0']},
+    ]}],
+  }),1);
+  assert.ok(isAnalysis(label,1));
+  assert.equal(label.nutrients.find(({id})=>id==='added_sugars').value,0);
+  assert.equal(label.nutrients.find(({id})=>id==='sugars').value,28);
+  const score = foodLensMatch(label,['lower_sugar']);
+  assert.equal(score.completeness.percent,100);
+  assert.deepEqual(score.unassessedGoals,[]);
+});

@@ -53,7 +53,7 @@ test('volume conversion never assumes a density and reference percentages never 
 
 test('summary prioritization accepts only offered IDs and keeps conclusions backed by sources', () => {
   const data = label([fact('product_name','Example Bites'),fact('declared_allergens','Milk','','2','Contains milk')],
-    [amount('fibre',4,'g'),amount('sodium',125,'mg')]);
+    [amount('fibre',4,'g'),amount('sodium',500,'mg'),amount('energy',250,'kcal')]);
   const summary = buildSummary(data);
   assert.match(summary.caution, /milk/i);
   assert.match(summary.guidance, /same basis/i);
@@ -114,7 +114,7 @@ test('Parle-G Gold reference retains biscuit portion values, wheat and milk evid
 
 test('Gemini may prioritize approved points but cannot insert new conclusions, and quota failure is harmless', async () => {
   const { prioritizeSummary } = await import('../worker/gemini.ts');
-  const data = { status:'success', issues:[], ...label([], [amount('fibre',4,'g'),amount('sodium',125,'mg')]) };
+  const data = { status:'success', issues:[], ...label([], [amount('fibre',4,'g'),amount('sodium',500,'mg'),amount('energy',250,'kcal')]) };
   const ranked = await prioritizeSummary(data,'test-key', async (_url, options) => {
     const request = JSON.parse(options.body);
     assert.equal(request.contents[0].parts.some(({ inlineData }) => inlineData),false);
@@ -133,7 +133,7 @@ test('consumer insights respond to nutrients, ingredients and warnings without c
   ], [amount('calcium',300,'mg'),amount('vitamin_d',5,'mcg'),amount('added_sugars',0,'g')]));
   assert.match(fortified.overview,/calcium and vitamin D/i);
   assert.ok(fortified.points.some(({text})=>/build and maintain bones/i.test(text)));
-  assert.match(fortified.guidance,/milk solids/i);
+  assert.match(fortified.ingredientConcern.text,/milk solids/i);
   assert.match(fortified.caution,/possible traces.*soy/i);
   assert.equal(fortified.declared,false);
 
@@ -141,8 +141,8 @@ test('consumer insights respond to nutrients, ingredients and warnings without c
     fact('product_name','Oat Bites'),fact('ingredients','Oats, sugar','',1),
     fact('declared_allergens','Wheat','',1,'Contains wheat'),
   ],[amount('carbohydrates',65,'g'),amount('added_sugars',20,'g'),amount('fibre',4,'g')]));
-  assert.match(snack.overview,/carbohydrate/i);
-  assert.match(snack.guidance,/added sugar/i);
+  assert.match(snack.overview,/fibre/i);
+  assert.ok(snack.points.some(({text})=>/added sugar/i.test(text)));
   assert.match(snack.useful,/fibre/i);
   assert.doesNotMatch(snack.overview,/calcium/);
   assert.match(snack.caution,/wheat/i);
@@ -163,4 +163,46 @@ test('a prepared-only panel does not suggest that the product alone supplies nut
   assert.match(summary.overview,/prepared product/i);
   assert.doesNotMatch(summary.overview,/provides calcium/i);
   assert.equal(summary.points.some(({kind})=>kind==='positive'),false);
+});
+
+test('sugar-heavy confectionery does not get a protein recommendation or duplicate sugar warnings', () => {
+  const summary = buildSummary(label([fact('product_name','Example chocolate candy')], [
+    amount('energy',468,'kcal'), amount('carbohydrates',75.1,'g'), amount('sugars',70,'g'),
+    amount('added_sugars',61.6,'g'), amount('fat',17.5,'g'), amount('protein',3.6,'g'),
+  ]), ['high_protein','lower_sugar']);
+  assert.equal(summary.verdict,'Best enjoyed occasionally');
+  assert.equal(summary.points.filter(({kind})=>kind==='positive').length,0);
+  assert.equal(summary.points.filter(({text})=>/sugar/i.test(text)).length,1);
+  assert.doesNotMatch(summary.guidance,/additional protein|protein source/i);
+});
+
+test('a small printed serving prevents a misleading density-only protein benefit', () => {
+  const summary = buildSummary(label([fact('serving_size','5','g')], [amount('protein',15,'g')]));
+  assert.equal(summary.points.some(({kind})=>kind==='positive'),false);
+  assert.match(summary.verdict,/insufficient/i);
+});
+
+test('a chocolate-flavoured powder can show a supported protein benefit', () => {
+  const summary = buildSummary(label([fact('product_name','Chocolate protein powder'),fact('serving_size','30','g')], [
+    amount('protein',75,'g'), amount('fibre',3,'g'), amount('added_sugars',2,'g'),
+  ]), ['high_protein']);
+  assert.equal(summary.verdict,'Better aligned with your goals');
+  assert.ok(summary.points.some(({kind,text})=>kind==='positive' && /protein/i.test(text)));
+});
+
+test('safe basis spellings group by meaning without including prepared or percentage headings', async () => {
+  const { extractNutrients } = await import('../shared/nutrients.ts');
+  for (const [heading, view] of [
+    ['PER 100 GMS','hundred_g'],['PER 100 GM','hundred_g'],['Per 100 g','hundred_g'],
+    ['Per 100g','hundred_g'],['Per 100 grams','hundred_g'],['Per serving','serving'],
+    ['Amount/serving','serving'],['Per 100 ml','hundred_ml'],
+  ]) {
+    const nutrients = extractNutrients({ nutritionTables:[{ headings:[heading], rows:[
+      {label:'Dietary fibre',unit:'g',cells:['<2,5']},{label:'Added sugar',unit:'g',cells:['0']},
+    ] }] },1);
+    assert.deepEqual(nutrientView(nutrients,view).map(({value,operator,basis})=>[value,operator,basis]),[[2.5,'<',heading],[0,'=',heading]]);
+  }
+  for (const heading of ['PER 100 GMS prepared with milk','%RDA per 100 g','Per 100 mg']) {
+    assert.equal(nutrientView([amount('protein',10,'g',heading)],'hundred_g').length,0);
+  }
 });

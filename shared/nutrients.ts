@@ -1,3 +1,4 @@
+import { canonicalMeasureUnit, comparableBasis, nutritionBasisKey as basisKey } from './nutrition-basis.ts';
 import { asRecord, containsToken, normalized, readText } from './label-text.ts';
 
 export const nutrientCategories = {
@@ -33,6 +34,13 @@ const aliases: Record<string, [string, string, Category]> = {
   'energy value': ['energy', 'Energy', 'energy'],
   'total energy': ['energy', 'Energy', 'energy'],
   proteins: ['protein', 'Protein', 'macronutrients'],
+  'total carb': ['carbohydrates', 'Carbohydrates', 'macronutrients'],
+  'total carbs': ['carbohydrates', 'Carbohydrates', 'macronutrients'],
+  carb: ['carbohydrates', 'Carbohydrates', 'macronutrients'],
+  carbs: ['carbohydrates', 'Carbohydrates', 'macronutrients'],
+  'sat fat': ['saturated_fat', 'Saturated fat', 'fatty_acids'],
+  'diet fibre': ['fibre', 'Fibre', 'macronutrients'],
+  'diet fiber': ['fibre', 'Fibre', 'macronutrients'],
   carbohydrate: ['carbohydrates', 'Carbohydrates', 'macronutrients'],
   'total carbohydrate': ['carbohydrates', 'Carbohydrates', 'macronutrients'],
   'total carbohydrates': ['carbohydrates', 'Carbohydrates', 'macronutrients'],
@@ -60,7 +68,7 @@ const knownNames: Record<string, Category> = {
 const percentHeading = /%|\b(?:r\.?\s*d\.?\s*a|d\.?\s*v|daily value|reference intake|recommended (?:dietary|daily) allowance|percent(?:age)?)\b/i;
 const unitPattern = /^(?:%|[\p{L}µμ][\p{L}\p{N}µμ./%-]*(?:\s+[\p{L}µμ][\p{L}\p{N}µμ./%-]*){0,3})$/u;
 const attachedUnit = /\s*(?:\(([^()]+)\)|\[([^\[\]]+)\]|\/\s*([a-zµμ]+))\s*$/iu;
-const rowUnitPattern = /^(?:[kµμu]?g|mg|mcg|kj|kcal|cal|iu|cfu|mmol|mol|meq|re|rae|dfe|ne|mg ne|µg re|μg re)$/iu;
+const rowUnitPattern = /^(?:[kµμu]?g|gms?\.?|grams?|mg|mcg|kj|kcal|cal|iu|cfu|mmol|mol|meq|re|rae|dfe|ne|mg ne|µg re|μg re)$/iu;
 const amountStart = /^(<=|>=|[<>=≤≥~≈])?\s*((?:\d+(?:[.,]\d+)*|\.\d+)(?:e[+-]?\d+)?)(.*)$/iu;
 const operators: Record<string, Operator> = { '<=': '≤', '>=': '≥', '~': '≈', '=': '=', '<': '<', '>': '>', '≤': '≤', '≥': '≥', '≈': '≈' };
 
@@ -74,10 +82,26 @@ function printedRowUnit(label: string) {
   return match && unit && rowUnitPattern.test(unit) ? { unit, offset: match.index } : undefined;
 }
 
-function nutrientIdentity(name: string, suggested: unknown) {
+const quantityText = '((?:<=|>=|[<>=≤≥~≈])?\\s*(?:\\d+(?:[.,]\\d+)*|\\.\\d+)\\s*(?:kcal|kj|mcg|mg|kg|[µμu]g|g|iu|cfu|mmol|meq))';
+const trailingQuantity = new RegExp(`^(.+?)\\s+${quantityText}$`, 'iu');
+const includedQuantity = new RegExp(`^(?:incl(?:udes?)?\\.?\\s+)${quantityText}\\s+(added\\s+sugars?)$`, 'iu');
+
+function embeddedQuantity(name: string) {
+  const included = includedQuantity.exec(name);
+  if (included?.[1] && included[2]) return { name: included[2], amount: included[1] };
+  const trailing = trailingQuantity.exec(name);
+  return trailing?.[1] && trailing[2] ? { name: trailing[1], amount: trailing[2] } : undefined;
+}
+
+export function cleanNutrientName(name: string) {
   const suffix = printedRowUnit(name);
   const bare = suffix ? name.slice(0, suffix.offset).trim() : name;
-  const key = normalized(bare).replace(/^[*†‡\s-]+/u, '');
+  return (embeddedQuantity(bare)?.name ?? bare).replace(/^[*†‡\s-]+/u, '').trim();
+}
+
+function nutrientIdentity(name: string, suggested: unknown) {
+  const bare = cleanNutrientName(name);
+  const key = normalized(bare).replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
   const slug = key.replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '');
   if (!slug || !/\p{L}/u.test(slug)) return;
   const alias = Object.hasOwn(aliases, key) ? aliases[key] : undefined;
@@ -105,19 +129,15 @@ function parseQuantity(cell: string, rowUnit: string) {
   if (!amount) return;
   const unit = amount.rest ? cell.slice(-amount.rest.length) : rowUnit;
   if (!unitPattern.test(unit) || /^(?:unknown|none|n\/a)$/i.test(unit)
-      || (amount.rest && rowUnit && normalized(unit) !== normalized(rowUnit))) return;
+      || (amount.rest && rowUnit && canonicalMeasureUnit(unit) !== canonicalMeasureUnit(rowUnit))) return;
   const printedValue = amount.rest ? cell.slice(0, -amount.rest.length).trim() : cell;
   return { value: amount.value, operator: amount.operator, printedValue, unit };
 }
 
 function basisKind(text: string) {
+  if (comparableBasis(text)) return comparableBasis(text) === 'serving' ? 'serving' : 'hundred';
   if (/\b100\s*(g|m[lℓ])\b/u.test(text)) return 'hundred';
   if (/\bserv(?:e|ing)\b|\bportion\b/u.test(text)) return 'serving';
-}
-
-function basisKey(basis: string) {
-  return normalized(basis).replace(/^(?:approximate\s+)?(?:amount|quantity|value)\s+(?=per\b)/, '')
-    .replace(/\b(?:each|per)\s+serv(?:e|ing)\b/g, 'per serving').replace(/(\d)\s+(g|ml)\b/g, '$1$2');
 }
 
 function attachedPercentage(heading: string, quantities: Nutrient[]) {
@@ -125,14 +145,14 @@ function attachedPercentage(heading: string, quantities: Nutrient[]) {
   if (!context) return;
   const exact = quantities.filter(({ basis }) => basisKey(basis) === basisKey(context));
   if (exact.length === 1) return exact[0];
-  const mode = /^(?:per|each)\s+(?:serv(?:e|ing)|100\s*(?:g|ml))$/.test(context) ? basisKind(context) : undefined;
+  const mode = comparableBasis(context);
   if (!mode) return;
   const key = basisKey(context);
   const candidates = quantities.filter(({ basis }) => {
     const printed = basisKey(basis);
     // A quantity in parentheses can specify the serving size, but preparation
     // qualifiers (e.g. powder or with milk) must not be silently dropped.
-    return mode === 'serving' ? printed.replace(/\s*\(\d+(?:[.,]\d+)?(?:g|ml)\)$/, '') === key : printed === key;
+    return mode === 'serving' ? basisKey(printed.replace(/\s*\(\d+(?:[.,]\d+)?\s*(?:g|ml)\)$/, '')) === key : printed === key;
   });
   return candidates.length === 1 ? candidates[0] : undefined;
 }
@@ -151,16 +171,20 @@ function tableRows(raw: unknown, photo: number): Nutrient[] {
     const cells = row.cells;
     const identity = nutrientIdentity(originalName, row.category);
     if (!identity) return [];
-    const nameUnit = printedRowUnit(originalName)?.unit ?? '';
+    const inline = embeddedQuantity(originalName);
+    const nameUnit = printedRowUnit(originalName)?.unit ?? (inline ? parseQuantity(inline.amount, '')?.unit : undefined) ?? '';
+    const amountColumns = headings.filter((heading) => heading !== undefined && !percentHeading.test(heading)).length;
     if (nameUnit && separateUnit && normalized(nameUnit) !== normalized(separateUnit)) return [];
     const shared = { ...identity, originalName, photo };
     const quantities: Nutrient[] = [];
     const percentages: { rda: Percentage; evidence: string }[] = [];
 
     for (const [index, basis] of headings.entries()) {
-      const cell = readText(cells[index], 80);
+      const written = readText(cells[index], 80);
+      const inlineAmount = amountColumns === 1 && basis !== undefined && !percentHeading.test(basis) ? inline?.amount : undefined;
+      const cell = written || inlineAmount;
       if (basis === undefined || !cell) continue;
-      const evidence = [basis, originalName, separateUnit && !nameUnit && separateUnit, cell].filter(Boolean).join('\n');
+      const evidence = [basis, originalName, separateUnit && !printedRowUnit(originalName) && separateUnit, written].filter(Boolean).join('\n');
       if (percentHeading.test(basis)) {
         const amount = parseAmount(cell);
         if (amount && (!amount.rest || amount.rest === '%')) {
@@ -172,6 +196,8 @@ function tableRows(raw: unknown, photo: number): Nutrient[] {
         const rowUnit = nameUnit || separateUnit;
         if (columnUnit && rowUnit && normalized(columnUnit) !== normalized(rowUnit)) continue;
         const amount = parseQuantity(cell, rowUnit || columnUnit);
+        const hinted = inlineAmount && parseQuantity(inlineAmount, '');
+        if (hinted && amount && (hinted.value !== amount.value || hinted.operator !== amount.operator)) continue;
         if (amount && (amount.unit !== '%' || /\b(?:concentration|by weight|w\/w)\b/i.test(basis))) quantities.push({ ...shared, ...amount, basis, evidence });
       }
     }
@@ -192,8 +218,9 @@ function tableRows(raw: unknown, photo: number): Nutrient[] {
 function statement(raw: unknown, photo: number): Nutrient | undefined {
   const item = asRecord(raw);
   const originalName = readText(item?.name, 200);
-  const value = readText(item?.amount, 80);
-  const unit = readText(item?.unit, 40);
+  const inline = originalName ? embeddedQuantity(originalName) : undefined;
+  const value = readText(item?.amount, 80) || inline?.amount;
+  const unit = readText(item?.unit, 40) || (inline ? parseQuantity(inline.amount, '')?.unit : undefined);
   const basis = readText(item?.basis, 200);
   const evidence = readText(item?.evidence, 4000);
   if (!originalName || !value || !unit || basis === undefined || !evidence || percentHeading.test(evidence)) return;
@@ -217,7 +244,7 @@ export function resolveNutrientConflicts(entries: Nutrient[]) {
   for (const entry of entries) {
     // Without a printed amount basis, readings from separate photos aren't comparable.
     const key = JSON.stringify([entry.id, basisKey(entry.basis) || entry.photo,
-      entry.unit === null ? '%' : normalized(entry.unit)]);
+      entry.unit === null ? '%' : canonicalMeasureUnit(entry.unit)]);
     const group = groups.get(key) ?? [];
     group.push(entry);
     groups.set(key, group);

@@ -1,15 +1,17 @@
+import { DetailPanels } from '../../components/DetailPanels';
 import { useId, useState } from 'react';
-import type { ReactNode } from 'react';
-import { AlertTriangle, ChevronDown, CookingPot, FlaskConical, Info, Leaf, Megaphone, Package, Pill, Wheat, Zap } from 'lucide-react';
+import { AlertTriangle, ChevronRight, CookingPot, FlaskConical, Info, Leaf, Megaphone, Package, Pill, Wheat, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { fieldLabels } from '../../../shared/packaged-food';
 import type { Analysis, Reading } from '../../../shared/packaged-food';
-import { nutrientCategories } from '../../../shared/nutrients';
+import { cleanNutrientName, nutrientCategories } from '../../../shared/nutrients';
 import type { Nutrient } from '../../../shared/nutrients';
 import { nutrientKnowledge } from '../../../shared/nutrient-knowledge';
 import { deduplicateReadings, groupNutrients, nutrientView, nutritionOptions, nutritionViews, servingBasis } from '../../../shared/result-view';
 import type { DisplayNutrient, LabelResult, NutritionView } from '../../../shared/result-view';
+import { IngredientIntelligence } from './IngredientIntelligence';
 import { ProductSummary } from './ProductSummary';
+import { ProfileLabelCheck } from '../profiles/ProfileLabelCheck';
 
 type Field = Reading['field'];
 
@@ -48,9 +50,9 @@ export function AnalysisResult({ result, photoCount }: { result: Analysis; photo
       {result.status === 'success' ? (
         <>
           <h2>Label analysis</h2>
-          <p className="muted mt-2">Read from your photos. Check important details on the original package.</p>
+          <p className="muted mt-2">Read from your package photos.</p>
           {photoCount > 1 && <p className="muted mt-1">Details from matching photos are shown together. Open a reading to see its source.</p>}
-          <ResultSections result={result} order={result.summaryOrder} />
+          <ResultSections result={result} order={result.summaryOrder} limited={result.issues.length > 0} />
         </>
       ) : (
         <>
@@ -63,7 +65,7 @@ export function AnalysisResult({ result, photoCount }: { result: Analysis; photo
               {result.sources.map((source) => (
                 <section key={source.photo} className="analysis-group" aria-label={`Photo ${source.photo} readings`}>
                   <h3 className="font-semibold">Photo {source.photo}</h3>
-                  <ResultSections result={source} />
+                  <ResultSections result={source} limited />
                 </section>
               ))}
             </>
@@ -81,22 +83,9 @@ export function AnalysisResult({ result, photoCount }: { result: Analysis; photo
   );
 }
 
-function ResultCard({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) {
-  return (
-    <details className="result-card">
-      <summary>
-        <span className="summary-icon"><Icon size={18} aria-hidden="true" /></span>
-        <strong>{title}</strong>
-        <ChevronDown className="result-chevron" size={18} aria-hidden="true" />
-      </summary>
-      <div className="result-card-content">{children}</div>
-    </details>
-  );
-}
-
-function ResultSections({ result, order }: { result: LabelResult; order?: string[] }) {
+function ResultSections({ result, order, limited }: { result: LabelResult; order?: string[]; limited: boolean }) {
   const [selectedView, setView] = useState<NutritionView>('printed');
-  const [selectedCategory, setCategory] = useState<Nutrient['category']>();
+  const [selectedCategory, setCategory] = useState<string>();
   const panelId = useId();
   const serving = servingBasis(result.readings, result.conflicts);
   const options = nutritionOptions(result.nutrients, serving);
@@ -107,10 +96,24 @@ function ResultSections({ result, order }: { result: LabelResult; order?: string
     const conflicts = result.nutrientConflicts.filter((entry) => entry.sources[0]?.category === category);
     return entries.length || conflicts.length ? [{ category, entries, conflicts }] : [];
   });
-  const selected = cards.find(({ category }) => category === selectedCategory);
+  const factGroups: { id: string; title: string; icon: LucideIcon; fields: Field[] }[] = [
+    { id: 'packaging', title: 'Product and packaging', icon: Package, fields: packageFields },
+    { id: 'ingredients', title: 'Ingredients and additives', icon: Leaf, fields: ['ingredients', 'additives'] },
+    { id: 'safety', title: 'Allergens and warnings', icon: AlertTriangle, fields: safetyFields },
+    { id: 'claims', title: 'Marketing claims', icon: Megaphone, fields: ['marketing_claims'] },
+    { id: 'preparation', title: 'Preparation instructions', icon: CookingPot, fields: ['preparation_instructions'] },
+  ];
+  const menu = [
+    ...cards.map(({ category }) => ({ id: category, title: nutrientCategories[category], icon: categoryCards[category].icon })),
+    ...factGroups.filter(({ fields }) => visibleFields(fields, result).length),
+  ];
+  const choice = menu.find(({ id }) => id === selectedCategory) ?? menu[0];
+  const selected = cards.find(({ category }) => category === choice?.id);
+  const facts = factGroups.find(({ id }) => id === choice?.id);
   return (
     <>
       <ProductSummary result={result} order={order} />
+      <ProfileLabelCheck result={result} limited={limited} />
       <section className="analysis-group" aria-label="Nutrition">
         <h3 className="font-semibold">Nutrition details</h3>
         {!result.nutrients.some(({ value }) => value !== null) && !result.nutrientConflicts.length && (
@@ -138,24 +141,22 @@ function ResultSections({ result, order }: { result: LabelResult; order?: string
             </details>
           </div>
         )}
-        <div className="nutrition-card-grid" aria-label="Nutrition categories">
-          {cards.map(({ category }) => {
-            const Icon = categoryCards[category].icon;
-            return (
-              <button key={category} type="button" className="result-card nutrition-category"
-                aria-expanded={selected?.category === category} aria-controls={panelId}
-                onClick={() => setCategory((current) => current === category ? undefined : category)}>
+        {choice && <DetailPanels selection={`${choice.id}:${view}`} label="Selected label details" menu={
+          <div className="detail-choices" aria-label="Nutrition and label categories">
+            {menu.map(({ id, title, icon: Icon }) => (
+              <button key={id} type="button" className="result-card nutrition-category"
+                aria-pressed={choice.id === id} aria-controls={panelId} onClick={() => setCategory(id)}>
                 <span className="summary-icon"><Icon size={18} aria-hidden="true" /></span>
-                <strong>{nutrientCategories[category]}</strong>
-                <ChevronDown className="result-chevron" size={18} aria-hidden="true" />
+                <strong>{title}</strong>
+                <ChevronRight className="result-chevron" size={18} aria-hidden="true" />
               </button>
-            );
-          })}
-        </div>
-        <section id={panelId} className="result-card nutrition-category-panel" hidden={!selected} aria-labelledby={`${panelId}-title`}>
+            ))}
+          </div>
+        }>
+        <section id={panelId} className="result-card nutrition-category-panel" aria-labelledby={`${panelId}-title`}>
+          <h4 id={`${panelId}-title`}>{choice.title}</h4>
           {selected && (
             <>
-              <h4 id={`${panelId}-title`}>{nutrientCategories[selected.category]}</h4>
               <p className="muted">{categoryCards[selected.category].description}</p>
               {groupNutrients(selected.entries, view).map(({ basis, dimension, entries: group }) => (
                 <div className="nutrient-basis-group" key={`${basis}:${dimension}`}>
@@ -165,32 +166,29 @@ function ResultSections({ result, order }: { result: LabelResult; order?: string
               ))}
               {selected.conflicts.map(({ sources }, index) => (
                 <details key={index} className="analysis-reading nutrient-conflict">
-                  <summary>{sources[0]?.originalName} · Readings disagree</summary>
+                  <summary>{sources[0] && (sources[0].normalizedName ?? cleanNutrientName(sources[0].originalName))} · Readings disagree</summary>
                   {sources.map((source, sourceIndex) => <p key={sourceIndex}>Photo {source.photo} · {source.evidence}</p>)}
                 </details>
               ))}
             </>
           )}
+          {facts && <FactsDetails fields={facts.fields} result={result} />}
         </section>
+        </DetailPanels>}
       </section>
-      <div className="result-cards">
-        <FactsCard title="Product and packaging" icon={Package} fields={packageFields} result={result} />
-        <FactsCard title="Ingredients and additives" icon={Leaf} fields={['ingredients', 'additives']} result={result} />
-        <FactsCard title="Allergens and warnings" icon={AlertTriangle} fields={safetyFields} result={result} />
-        <FactsCard title="Marketing claims" icon={Megaphone} fields={['marketing_claims']} result={result} />
-        <FactsCard title="Preparation instructions" icon={CookingPot} fields={['preparation_instructions']} result={result} />
-      </div>
+      <IngredientIntelligence readings={result.readings} />
     </>
   );
 }
 
-function FactsCard({ title, icon, fields, result }: { title: string; icon: LucideIcon; fields: Field[]; result: LabelResult }) {
-  const visible = fields.filter((field) => field === 'declared_allergens' || field === 'precautionary_allergens'
+function visibleFields(fields: Field[], result: LabelResult) {
+  return fields.filter((field) => field === 'declared_allergens' || field === 'precautionary_allergens'
     || result.readings.some((reading) => reading.field === field) || result.conflicts.some((conflict) => conflict.field === field));
-  if (!visible.length) return null;
+}
 
+function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult }) {
+  const visible = visibleFields(fields, result);
   return (
-    <ResultCard title={title} icon={icon}>
       <dl>{visible.map((field) => {
         const readings = deduplicateReadings(result.readings.filter((reading) => reading.field === field));
         const conflicts = result.conflicts.filter((conflict) => conflict.field === field);
@@ -220,21 +218,22 @@ function FactsCard({ title, icon, fields, result }: { title: string; icon: Lucid
           </div>
         );
       })}</dl>
-    </ResultCard>
   );
 }
+
+const calculatedQuantity = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
 
 function NutrientReading({ entry }: { entry: DisplayNutrient }) {
   const { rda } = entry;
   const knowledge = nutrientKnowledge(entry.id);
   return (
     <div className="analysis-row">
-      <dt>{entry.originalName}</dt>
+      <dt>{entry.normalizedName ?? cleanNutrientName(entry.originalName)}</dt>
       <dd className="analysis-reading">
         {entry.value !== null && (
           <div>
             {entry.calculated && entry.operator !== '=' ? `${entry.operator} ` : ''}
-            <strong>{entry.printedValue} {entry.unit}</strong>
+            <strong>{entry.calculated ? calculatedQuantity.format(entry.value) : entry.printedValue} {entry.unit}</strong>
             {entry.calculated && <span className="calculated-badge">Calculated</span>}
           </div>
         )}

@@ -1,4 +1,5 @@
 import { AlertTriangle, Sparkles } from 'lucide-react';
+import { useProfiles } from '../profiles/ProfileProvider';
 import { fieldLabels } from '../../../shared/packaged-food';
 import { buildSummary, validateSummaryOrder } from '../../../shared/product-summary';
 import type { LabelResult } from '../../../shared/result-view';
@@ -8,10 +9,14 @@ function photoList(photos: number[]) {
 }
 
 export function ProductSummary({ result, order }: { result: LabelResult; order?: string[] }) {
-  const summary = buildSummary(result);
-  const preferred = validateSummaryOrder(order, summary.points);
+  const { activeProfile } = useProfiles();
+  const summary = buildSummary(result, activeProfile?.goals);
+  // Ranked IDs belong to the unpersonalized result and are never applied across profiles.
+  const preferred = activeProfile ? [] : validateSummaryOrder(order, summary.points);
   const ranked = [...preferred.flatMap((id) => summary.points.filter((point) => point.id === id)),
     ...summary.points.filter(({ id }) => !preferred.includes(id))];
+  const positives = ranked.filter(({ kind }) => kind === 'positive').slice(0, 2);
+  const concerns = ranked.filter(({ kind }) => kind === 'consider').slice(0, 2);
   const important = ['declared_allergens', 'precautionary_allergens', 'warnings']
     .flatMap((name) => summary.safety.filter(({ field }) => field === name));
   const dates = summary.safety.filter(({ field }) => field === 'expiry_date');
@@ -22,7 +27,8 @@ export function ProductSummary({ result, order }: { result: LabelResult; order?:
       <div className="summary-intro">
         <span className="summary-icon"><Sparkles size={20} aria-hidden="true" /></span>
         <div>
-          <h3>Product summary</h3>
+          <h3>{summary.name ?? "Product summary"}</h3>
+          <p><strong>{summary.verdict}</strong></p>
           <p>{summary.overview}</p>
         </div>
       </div>
@@ -30,40 +36,10 @@ export function ProductSummary({ result, order }: { result: LabelResult; order?:
         <h4>Should you buy it?</h4>
         <p>{summary.guidance}</p>
       </div>
-      {summary.highlights.length > 0 && (
-        <div>
-          <h4 className="mb-2 font-semibold">Key nutrition at a glance</h4>
-          <dl className="nutrition-highlights">
-            {summary.highlights.map((entry) => (
-              <div key={entry.id}>
-                <dt>{entry.normalizedName ?? entry.originalName}</dt>
-                <dd><strong>{entry.printedValue} {entry.unit}</strong></dd>
-                <dd className="muted">{entry.basis || 'Basis unavailable'} · {photoList([...new Set(entry.sources.map(({ photo }) => photo))])}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      )}
-      <div className="summary-grid">
-        <div>
-          <h4>What's good about it?</h4>
-          <SummaryList points={ranked.filter(({ kind }) => kind === 'positive').slice(0, 2)}
-            fallback="The label doesn’t show a clear nutritional benefit we can explain." />
-        </div>
-        <div>
-          <h4>What to watch out for</h4>
-          <SummaryList points={ranked.filter(({ kind }) => kind === 'consider').slice(0, 2)}
-            fallback="Check the amount you’d actually eat and the warnings below." />
-        </div>
-        <div>
-          <h4>Who might benefit?</h4>
-          <p>{summary.useful}</p>
-        </div>
-        <div>
-          <h4>Who should be careful?</h4>
-          <p>{summary.caution}</p>
-        </div>
-      </div>
+      {concerns.length > 0 && <SummaryList title="Why it matters" points={concerns} />}
+      {positives.length > 0 && <SummaryList title="What the label supports" points={positives} />}
+      {summary.useful && <p>{summary.useful}</p>}
+      {summary.ingredientConcern && <SummaryList title="Ingredient note" points={[summary.ingredientConcern]} />}
       <aside className="summary-safety" aria-label="Important label safety information">
         <AlertTriangle size={19} aria-hidden="true" />
         <div>
@@ -81,10 +57,10 @@ export function ProductSummary({ result, order }: { result: LabelResult; order?:
   );
 }
 
-function SummaryList({ points, fallback }: { points: { id: string; text: string; photos: number[] }[]; fallback: string }) {
-  return points.length ? (
+function SummaryList({ points, title }: { points: { id: string; text: string; photos: number[] }[]; title: string }) {
+  return <div><h4 className="font-semibold">{title}</h4>
     <ul className="summary-points">{points.map(({ id, text, photos }) => (
       <li key={id}>{text} <span className="muted">{photoList(photos)}</span></li>
     ))}</ul>
-  ) : <p>{fallback}</p>;
+  </div>;
 }

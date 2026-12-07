@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
-import { Camera, ImagePlus, ShieldCheck } from 'lucide-react';
+import { Camera, ImagePlus } from 'lucide-react';
 import { IconTile, Panel } from '../../components/ui';
 import { CameraPreview } from './CameraPreview';
 import { PackagedAnalysis } from './PackagedAnalysis';
@@ -21,7 +21,7 @@ function PhotoPreview({ file }: { file: File }) {
   return url ? <img src={url} alt={`Preview of ${file.name}`} /> : null;
 }
 
-export function CapturePanel({ hint, packaged }: { hint: string; packaged: boolean }) {
+export function CapturePanel() {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const files = useMemo(() => photos.map(({ file }) => file), [photos]);
   const [feedback, setFeedback] = useState('');
@@ -97,7 +97,7 @@ export function CapturePanel({ hint, packaged }: { hint: string; packaged: boole
   return (
     <Panel className="capture-panel">
       <h2>Add photos</h2>
-      <p className="muted mt-2">{hint}</p>
+      <p className="muted mt-2">Frame the nutrition and ingredient labels so the text is readable. Photograph the barcode digits if visible.</p>
       <div
         className={`capture-stage${dragging ? ' is-dragging' : ''}`}
         data-testid="photo-drop-zone"
@@ -156,7 +156,7 @@ export function CapturePanel({ hint, packaged }: { hint: string; packaged: boole
             {photos.map(({ id, file }, index) => (
               <li className="photo-card" key={id}>
                 <PhotoPreview key={file.name + file.lastModified} file={file} />
-                <p className="photo-name">{packaged && `Photo ${index + 1} · `}{file.name}</p>
+                <p className="photo-name">{`Photo ${index + 1} · `}{file.name}</p>
                 <div className="photo-actions">
                   <button type="button" className="button secondary" aria-label={`Replace ${file.name}`} onClick={() => {
                     replacementId.current = id;
@@ -174,9 +174,7 @@ export function CapturePanel({ hint, packaged }: { hint: string; packaged: boole
           </ul>
         </section>
       )}
-      {packaged ? <PackagedAnalysis files={files} /> : (
-        <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> Photos stay in this browser session. Image analysis is unavailable for this mode.</p>
-      )}
+      <PackagedAnalysis files={files} />
     </Panel>
   );
 }

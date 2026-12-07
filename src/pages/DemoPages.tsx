@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CircleUserRound, CookingPot, Users } from 'lucide-react';
+import { CookingPot } from 'lucide-react';
 import { IconTile, PageHeading, Panel } from '../components/ui';
 import { groceries, meals, nutrition, products } from '../data/demo';
 
@@ -93,27 +93,6 @@ export function Coach() {
           {meal ? <><h3 className="font-semibold">{meal.name}</h3><p className="muted mt-1">{meal.detail}</p><p className="muted mt-1">{meal.energy} kcal · Estimated per example portion</p></> : <p className="muted">Select a meal to see its ingredients and estimated energy.</p>}
         </div>
       </Panel>
-    </>
-  );
-}
-
-export function Profile() {
-  return (
-    <>
-      <PageHeading title="User Profile">Preview the information kept for a household profile.</PageHeading>
-      <div className="profile-grid">
-        <Panel className="p-6">
-          <IconTile icon={CircleUserRound} />
-          <h2 className="mt-4">Demo profile</h2>
-          <p className="muted mt-2">Demonstration data</p>
-          <dl className="profile-details"><div><dt>Display name</dt><dd>Demo User</dd></div><div><dt>Language</dt><dd>English</dd></div><div><dt>Allergen information</dt><dd>Unknown</dd></div></dl>
-        </Panel>
-        <Panel className="p-6">
-          <IconTile icon={Users} color="lavender" />
-          <h2 className="mt-4">Household profiles</h2>
-          <p className="muted mt-2">Family profile management is a placeholder.</p>
-        </Panel>
-      </div>
     </>
   );
 }

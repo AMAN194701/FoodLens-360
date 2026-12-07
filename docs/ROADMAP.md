@@ -1,12 +1,10 @@
 # Development roadmap
 
-These phases are proposed. Schedule the Expo rehearsal once the event date is confirmed, and use the exit criteria to decide what enters the live demo.
-
 | Phase | Deliverables | Exit criteria |
 | --- | --- | --- |
-| 0. Foundation | Establish tooling, shared contracts, evidence rules, privacy defaults, and a small reviewed catalog and dish set. Confirm asset and dataset usage rights. | Team can reproduce local checks and trace each fixture to its source. |
-| 1. Packaged-food workflow | Start with label capture and Gemini transcription in the local Worker. Add verified label review, barcode lookup, profile-aware allergen warnings, and normalized comparison. | Reviewed packages display the expected values and declarations. Missing or unreadable labels lead to actionable unknown states. |
-| 2. Expo demo | Add recognition and portion confirmation for curated Indian dishes, nutrition estimates, a profile selector, diary, and English/Hindi coverage for demo flows. | Meet the [Expo acceptance criteria](PRD.md#expo-acceptance), rehearse with representative inputs, and prepare local sample images and manual entry for service outages. |
-| 3. Personalization and household pilot | Add score explanations, richer family profiles and nutrition trends, dated prices, and budget suggestions. Validate user data export, deletion, and isolation. | Pilot participants can understand score and budget assumptions and manage their own records. |
-| 4. Freshness and coaching | Validate visual cues by food category, test inconclusive states, and introduce the AI meal coach behind a limited rollout. Expand language and dish coverage where evaluation supports it. | Held-out evaluation and user review support the intended claims. Meal suggestions preserve constraints and freshness results communicate their limits. |
-| 5. Startup readiness | Measure repeat use, correction rates, coverage, cost per scan, and data quality. Address operating costs and dataset, model, and provider terms before expanding. | Evidence from the pilot supports a decision on which workflows to scale. |
+| 0. Foundation | Establish tooling, shared contracts, privacy defaults, and a small reviewed packaged-food catalog. | Local checks are reproducible and fixtures trace to their sources. |
+| 1. Packaged food intelligence | Support label photos, barcode reading, nutrient parsing, ingredient references, local household profiles and independent allergy warnings. Include score corrections, a versioned ingredient lookup, theme and navigation preferences, and a project overview with clearly illustrative reviews and status labels for future channels. | Results preserve units and evidence, flag unknowns, and produce reproducible preference scores. |
+| 2. Expo demo | Rehearse packaged scans, compare products, demonstrate nutrition diary entry, and add English/Hindi coverage. | Meet [Expo acceptance criteria](PRD.md#expo-acceptance) and prepare representative label images for service outages. |
+| 3. Household pilot | Add richer profile management, nutrition trends from packaged foods and manually entered meals, plus dated prices and budget suggestions. | Participants can understand score and budget assumptions and manage their records. |
+| 4. Meal coach and languages | Expand language coverage and use label evidence and manually entered meals to improve coaching. | User review supports the intended guidance. |
+| 5. Startup readiness | Evaluate repeat use, correction rates, coverage, cost per scan and data quality. | Pilot evidence supports a decision on what to scale. |

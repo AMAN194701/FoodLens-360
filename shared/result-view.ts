@@ -1,3 +1,4 @@
+import { canonicalMeasureUnit, comparableBasis, nutritionBasisKey, nutritionBasisText } from './nutrition-basis.ts';
 import { normalized } from './label-text.ts';
 import type { Analysis, Reading } from './packaged-food.ts';
 import type { Nutrient } from './nutrients.ts';
@@ -29,8 +30,8 @@ export function deduplicateReadings(readings: Reading[]) {
 
 const massUnits: Record<string, number> = { kg: 1000, g: 1, mg: 0.001, mcg: 0.000001, 'μg': 0.000001, ug: 0.000001 };
 
-function unitScale(unit: string) {
-  const key = normalized(unit);
+export function unitScale(unit: string) {
+  const key = canonicalMeasureUnit(unit);
   if (Object.hasOwn(massUnits, key)) return { dimension: 'mass', scale: massUnits[key] ?? 1 };
   return { dimension: key, scale: 1 };
 }
@@ -57,19 +58,17 @@ export function servingBasis(readings: Reading[], conflicts: LabelResult['confli
 }
 
 function safeBasis(text: string, serving?: ServingBasis) {
-  const basis = normalized(text).replace(/^(?:approximate )?(?:amount|quantity|value)\s+/, '');
-  const hundred = /^(?:per\s+)?100\s*(g|ml)(?:\s+(?:of\s+)?(?:powder|product)|\s+as sold)?$/i.exec(basis);
-  if (hundred) return hundred[1] === 'g' ? 'hundred_g' : 'hundred_ml';
-  if (/^(?:per|each)\s+(?:one\s+|1\s+)?serv(?:e|ing)$/.test(basis)) return 'serving';
-  const portion = /^(?:per|each)\s+(?:one\s+|1\s+)?serv(?:e|ing)\s*\((\d+(?:\.\d+)?)\s*(kg|g|mg|ml|l)\)$/.exec(basis);
+  const direct = comparableBasis(text);
+  if (direct) return direct;
+  const portion = /^per serving\s*\((\d+(?:[.,]\d+)?)\s*(kg|g|mg|ml|l)\)$/.exec(nutritionBasisText(text));
   if (portion && serving) {
-    const size = measure(portion[1] ?? '', portion[2] ?? '');
+    const size = measure((portion[1] ?? '').replace(',', '.'), portion[2] ?? '');
     if (size?.amount === serving.amount && size.unit === serving.unit) return 'serving';
   }
 }
 
 function nutrientKey(entry: Nutrient) {
-  return JSON.stringify([entry.id, groupBasis(entry.basis), entry.value, entry.operator, entry.unit && normalized(entry.unit),
+  return JSON.stringify([entry.id, nutritionBasisKey(entry.basis), entry.value, entry.operator, entry.unit && canonicalMeasureUnit(entry.unit),
     entry.rda?.value, entry.rda?.operator, entry.rda && normalized(entry.rda.heading)]);
 }
 
@@ -93,13 +92,8 @@ export function nutrientView(nutrients: Nutrient[], view: NutritionView, serving
   });
 }
 
-function groupBasis(basis: string) {
-  return normalized(basis).replace(/^(?:amount|quantity|value)\s+(?=per\b)/, '')
-    .replace(/(\d)\s+(g|ml)\b/g, '$1$2');
-}
-
 export function groupNutrients(entries: DisplayNutrient[], view: NutritionView = 'printed') {
-  const grouped = gather(entries, (entry) => JSON.stringify([view === 'printed' ? groupBasis(entry.basis) : nutritionViews[view],
+  const grouped = gather(entries, (entry) => JSON.stringify([view === 'printed' ? nutritionBasisKey(entry.basis) : nutritionViews[view],
     entry.value === null ? 'reference_percentage' : unitScale(entry.unit).dimension]));
   return [...grouped.values()].flatMap((group) => {
     const first = group[0];

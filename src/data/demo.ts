@@ -18,7 +18,7 @@ export const groceries = [
 ] as const;
 
 export const meals = [
-  { name: 'Vegetable poha', detail: 'Flattened rice with peas, carrots, and lemon', energy: '290–360' },
-  { name: 'Dal and rice bowl', detail: 'Toor dal, brown rice, and sautéed greens', energy: '420–500' },
-  { name: 'Chana salad', detail: 'Chickpeas, cucumber, tomato, and lime', energy: '300–380' },
+  { name: 'Oats and fruit', detail: 'Packaged rolled oats with banana and plain yogurt', energy: '290–360' },
+  { name: 'Whole-grain sandwich', detail: 'Packaged whole-grain bread with hummus and sliced vegetables', energy: '420–500' },
+  { name: 'Chickpea salad', detail: 'Packaged chickpeas with cucumber, tomato, and lime', energy: '300–380' },
 ] as const;
