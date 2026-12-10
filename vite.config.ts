@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      '/api/packaged-food': {
+      '^/api/(packaged-food|coach)(?:/|$)': {
         target: workerOrigin,
         changeOrigin: true,
         configure(proxy) {

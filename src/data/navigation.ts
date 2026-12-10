@@ -6,6 +6,6 @@ export const navigation = [
   { to: '/comparison', label: 'Product Comparison', icon: Scale },
   { to: '/nutrition', label: 'Nutrition Dashboard', icon: ChartNoAxesCombined },
   { to: '/basket', label: 'Smart Grocery Basket', icon: ShoppingBasket },
-  { to: '/coach', label: 'AI Meal Coach', icon: Sparkles },
+  { to: '/coach', label: 'AI Nutrition Coach', icon: Sparkles },
   { to: '/profile', label: 'User Profile', icon: UserRound },
 ] as const;

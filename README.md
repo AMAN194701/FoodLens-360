@@ -6,7 +6,7 @@ FoodLens 360 is a proposed AI-powered food intelligence ecosystem for Tech Expo 
 
 - Scan packaged foods by barcode or label photo, compare products, and see allergen warnings.
 - Personalize food scores, compare costs, and suggest options within a budget.
-- Manage family profiles, track nutrition, use the app in multiple languages, and get suggestions from an AI meal coach.
+- Manage family profiles, track nutrition, and ask an evidence-grounded Nutrition Coach about packaged foods and saved records. English, Hindi and Gujarati are available for supported parts of the interface.
 
 A **Verified label** value has been checked against a readable label for the exact product variant and serving basis. It represents what the label declares. **Estimated** nutrition comes from reference data, portions, recipes, or model inference. Estimates show their assumptions and a range when supported. Missing values appear as **Unknown**.
 
@@ -49,7 +49,9 @@ The scanner accepts JPEG, PNG, and WebP photos up to 10 MB each before preparing
 
 Each result opens with [label-based shopping guidance](docs/PRODUCT_SUMMARY.md) and a visible allergen and warning section. Select a nutrition category or ingredient to read it in the adjacent detail panel. On desktop the panels scroll independently. On smaller screens they stack. Each reading retains its source photo, and nutrient explanations link to nutrition references where available. When the declared serving size and measurement basis are compatible, use the nutrition basis buttons to view values per serving or per 100 g/mL. Calculated values are labeled and use the product portion alone. **As printed** retains preparation-specific measurements and label percentages.
 
-Use **User Profile** to create separate local profiles with nutrition goals, allergies and custom notes. Change the active profile in the packaged-food scanner to update the personal label check without rescanning. Profiles and resized profile pictures stay in this browser's localStorage and are removed if you clear the site's data. They are never included in the Worker or Gemini requests. Check the original package for any allergy.
+Use **User Profile** to create separate local profiles with nutrition goals, allergies and custom notes. Change the active profile in the packaged-food scanner to update the personal label check without rescanning. Profiles and resized profile pictures are stored locally by default. Account sync is optional. Profiles are excluded from Worker requests to Gemini. Check the original package for any allergy.
+
+Use **Product Comparison** to compare two to four scanned packages. Select **Add to comparison** after a successful scan, or add a product directly on the comparison page. Comparison records stay in this browser. [Comparison methodology](docs/COMPARISON.md)
 
 Choose Light, Dark or System in the header. The theme and sidebar preference stay in this browser. The sticky header and sidebar stay visible while the workspace scrolls. The homepage includes a looping illustrative review carousel and a footer that links to dedicated company, help, policy and channel-status pages. FAQs live in the information centre. Social marks are bundled from [Bootstrap Icons 1.13.1](https://github.com/twbs/icons/tree/v1.13.1) under the [included MIT license](public/brand/LICENSE.txt). The packaged-grocery hero uses an original generated image stored locally as WebP. Other tools are identified as previews with demonstration data.
 
@@ -67,6 +69,7 @@ The optional browser test uses a local Chromium browser and the free `playwright
 npm run build
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright-core/index.mjs \
 CHROMIUM_PATH=/absolute/path/to/chrome node --experimental-strip-types tests/premium.browser.mjs
+# Use tests/comparison.browser.mjs for the Phase 6A browser checks.
 ```
 
 ## Project documents
@@ -74,8 +77,39 @@ CHROMIUM_PATH=/absolute/path/to/chrome node --experimental-strip-types tests/pre
 - [Development standards](AGENTS.md)
 - [Product requirements](docs/PRD.md)
 - [System architecture](docs/ARCHITECTURE.md)
+- [Product comparison](docs/COMPARISON.md)
 - [FoodLens Match Score methodology](docs/MATCH_SCORE.md)
 - [Product summary rules](docs/PRODUCT_SUMMARY.md)
 - [Ingredient Intelligence](docs/INGREDIENT_INTELLIGENCE.md)
 - [Personalized allergen matching](docs/ALLERGEN_MATCHING.md)
 - [Development roadmap](docs/ROADMAP.md)
+
+## Finding alternatives
+
+After a scan, use **Find alternatives** to check saved scans and Open Food Facts for products with a better-supported match to your profile. Catalogue values are attributed and can be added to comparison. [How recommendations work](docs/ALTERNATIVE_RECOMMENDATIONS.md)
+
+## Verifying marketing claims
+
+After a scan, open **Marketing Claim Verification** to see how printed claims compare with readable nutrition and ingredient evidence under reviewed Indian rules. The cards show calculations, uncertainty and source photos. [Claim verification methodology](docs/CLAIM_VERIFICATION.md)
+
+## Planning groceries
+
+Use **Smart Grocery Basket** to save scanned products, enter prices, choose household profiles, and review a budget-constrained proposal. [Basket guide and measured benchmark](docs/GROCERY_OPTIMIZATION.md)
+
+## Optional accounts and cloud sync
+
+FoodLens can continue as a guest. To enable email accounts and opt-in sync, see the [Supabase setup guide](docs/SUPABASE_SETUP.md), [schema](docs/DATABASE_SCHEMA.md), [authentication](docs/AUTHENTICATION.md), and [cloud sync guide](docs/CLOUD_SYNC.md).
+
+## Tracking what you ate
+
+Use **Log Consumption** or **Add Food** to record actual portions. The dashboard shows daily readings, trends and optional personal targets. Diary sync requires separate consent. [Nutrition tracking guide](docs/NUTRITION_TRACKING.md)
+
+## Asking the Nutrition Coach
+
+Open **AI Nutrition Coach** to ask about a selected scan, comparison, grocery basket or recorded nutrition. Answers use the same FoodLens calculations and reviewed evidence as the source screens. Optional Gemini interpretation sends your typed question and available topic names only after you enable it. Optional conversation history stays in your current browser workspace. [Coach architecture and benchmark](docs/AI_NUTRITION_COACH.md)
+
+## Language, installation and offline use
+
+Select **English**, **हिन्दी**, or **ગુજરાતી** at the top of the workspace. Original label text stays as printed. After opening the production build online once, supported pages and saved records can reopen offline. Save photos as a pending draft, then explicitly choose **Analyze Product** when connected. New Gemini analysis, broader catalogue discovery and cloud sync require a connection.
+
+[Language coverage](docs/MULTILINGUAL_SUPPORT.md) · [Offline feature matrix](docs/OFFLINE_ARCHITECTURE.md#online-versus-offline) · [PWA installation and measured performance](docs/PWA.md)

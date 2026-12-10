@@ -205,3 +205,7 @@ function assess(result: LabelResult, goals: Goal[], basis: ScoreBasis, manual: M
   return { ...base, status: 'scored' as const, score, range,
     provisional: usedWeight < totalWeight || bounded || used.some((item) => item.confirmed) };
 }
+
+export function foodLensMatchOnBasis(result: LabelResult, goals: Goal[], basis: ScoreBasis) {
+  return assess(result, goals, basis, []);
+}

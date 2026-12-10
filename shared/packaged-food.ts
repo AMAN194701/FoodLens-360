@@ -39,6 +39,7 @@ export type Reading = {
   basis: string;
   evidence: string;
   photo: number;
+  claimContext?: { qualifiers: string[]; uncertain: boolean };
 };
 
 type Issue = { photo: number; quality: Exclude<(typeof qualities)[number], 'readable'> };
@@ -115,7 +116,14 @@ function parseReading(raw: unknown, photo: number): Reading | undefined {
 
   if (field === 'marketing_claims' && /\b(?:not for (?:medicinal|medical|therapeutic) use|not intended to|not recommended for|not suitable for|not (?:a|to be used as a) substitute|warning|caution|may contain|allergen(?:s| information)?|keep out of reach|do not|consult (?:a |your )|store (?:in|at)|(?:serve|serving) suggestion|image (?:is )?for (?:representation|illustration)|for illustrative purposes)\b/i.test(value)) return;
 
-  return { field, value, unit, basis, evidence, photo };
+  const context = asRecord(item.claimContext);
+  const qualifiers = Array.isArray(context?.qualifiers) ? context.qualifiers.slice(0, 6)
+    .map((item: unknown) => readText(item, 350))
+    .filter((item): item is string => !!item && containsToken(quote, normalized(item), '\\p{L}\\p{N}')) : [];
+  const claimContext = field === 'marketing_claims' && context
+    ? { qualifiers: [...new Set(qualifiers)], uncertain: context.uncertain !== false }
+    : undefined;
+  return { field, value, unit, basis, evidence, photo, ...(claimContext && { claimContext }) };
 }
 
 /** Withhold mismatches. Keep unconfirmed photos separate even after user confirmation. */
@@ -238,7 +246,15 @@ function validReadings(result: Record<string, unknown>, photo?: number) {
   const validReading = (entry: unknown) => {
     const reading = asRecord(entry);
     return reading && validPhoto(reading.photo) && (photo === undefined || reading.photo === photo)
-      && parseReading(reading, reading.photo) !== undefined;
+      && (() => {
+        const parsed = parseReading(reading, reading.photo);
+        if (!parsed) return false;
+        const context = asRecord(reading.claimContext);
+        return reading.claimContext === undefined || (!!parsed.claimContext && !!context
+          && typeof context.uncertain === 'boolean' && context.uncertain === parsed.claimContext.uncertain
+          && Array.isArray(context.qualifiers) && context.qualifiers.length === parsed.claimContext.qualifiers.length
+          && context.qualifiers.every((text, index) => text === parsed.claimContext?.qualifiers[index]));
+      })();
   };
   const validNutrient = (entry: unknown) => isNutrient(entry, (source) => validPhoto(source) && (photo === undefined || source === photo));
   return Array.isArray(result.nutrients) && result.nutrients.every(validNutrient)

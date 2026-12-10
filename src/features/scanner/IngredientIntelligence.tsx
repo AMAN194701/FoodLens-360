@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider';
 import { useId, useState } from 'react';
 import { Leaf, Search } from 'lucide-react';
 import type { Reading } from '../../../shared/packaged-food';
@@ -5,6 +6,7 @@ import { ingredientInsights, matchesIngredient } from '../../../shared/ingredien
 import { DetailPanels } from '../../components/DetailPanels';
 
 export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
+  const {t:uiText}=useLanguage();
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<string>();
   const id = useId();
@@ -12,17 +14,16 @@ export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
   const visible = ingredients.filter((entry) => matchesIngredient(entry, query));
   const active = visible.find(({ printed }) => printed === selection) ?? visible[0];
   return (
-    <section className="analysis-group" aria-label="Ingredient Intelligence">
-      <div className="flex items-center gap-2"><Leaf size={18} aria-hidden="true" /><h3 className="font-semibold">Ingredient Intelligence</h3></div>
+    <section className="analysis-group" aria-label={uiText("Ingredient Intelligence")}>
+      <div className="flex items-center gap-2"><Leaf size={18} aria-hidden="true" /><h3 className="font-semibold">{uiText("Ingredient Intelligence")}</h3></div>
       {!ingredients.length ? <p className="muted mt-1">No readable ingredients or additives. Add a clear photo of the ingredient list.</p> : (
         <>
           <p className="muted mt-1">See what each ingredient does and what the label can tell you about it.</p>
           <DetailPanels selection={active?.printed ?? ""} label="Selected ingredient information" menu={<>
-            <label className="field-label ingredient-search">Find an ingredient
-              <span><Search size={17} aria-hidden="true" /><input type="search" className="field" placeholder="Name, synonym or INS/E code"
+            <label className="field-label ingredient-search">{uiText("Find an ingredient")}<span><Search size={17} aria-hidden="true" /><input type="search" className="field" placeholder="Name, synonym or INS/E code"
                 value={query} onChange={(event) => setQuery(event.target.value)} /></span>
             </label>
-            <div className="detail-choices ingredient-choices" aria-label="Ingredients">
+            <div className="detail-choices ingredient-choices" aria-label={uiText("Ingredients")}>
               {visible.map(({ printed, info, code }) => (
                 <button className="result-card nutrition-category" type="button" key={printed}
                   aria-pressed={active?.printed === printed} aria-controls={id} onClick={() => setSelection(printed)}>

@@ -8,12 +8,14 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/build-sw.mjs",
     "preview": "vite preview",
     "dev:worker": "wrangler dev",
-    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.mjs"
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test tests/*.test.mjs",
+    "test:supabase": "node tests/supabase.integration.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "lucide-react": "0.542.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
@@ -26,7 +28,7 @@
     "@vitejs/plugin-react": "6.0.2",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
-    "vite": "8.1.4",
+    "vite": "8.1.6",
     "wrangler": "4.171.0"
   }
 }

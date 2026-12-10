@@ -1,0 +1,15 @@
+# Comparing scanned products
+
+Phase 6A compares two to four packaged foods from scans the shopper adds. **Add product** opens the standard camera and upload flow for one package. **Add to comparison** in the Food Scanner saves an existing successful scan. Replace or rescan a single slot, remove individual products or clear the set. A replacement takes effect after saving the successful result. Uncertain multi-photo batches stay in the scanner for review and cannot be merged into a comparison product.
+
+## Evidence and measurement
+
+- Readings stay attached to the product and its source photos. Nutrient rows are derived from available readings. Compatible mass units and kcal/kJ normalize within a row. The table supports per 100 g, per 100 mL and equal declared serving quantities. FoodLens never guesses density or matches unequal portions.
+- Missing amounts remain unavailable. Bounds and explicit zeros stay visible. Printed percentages, preparation-specific readings and original quotes stay in the expandable evidence. Conflicting amounts do not become a plotted value. Bars show exact amounts with a shared scale within a row and do not indicate which amount is better.
+- The same [Match Score rules](MATCH_SCORE.md) run on the chosen basis for each product and recalculate locally when profiles change. A standalone score on a different basis may still be shown with its basis and is excluded from ranking. An overall better match requires the same recognized category and compatible preparation, complete nonprovisional scores for identical criteria, and a unique leading score. Relevant comparisons explain which nutrient amounts drove the result. Category recognition is conservative and uses label wording. Unclear categories, missing scoring evidence, allergy flags or uncertainty for a selected allergy, and package warnings prevent a recommendation.
+- Ingredient matching uses recognized names and codes. Shared means recognized in every available list. An ingredient not seen on every label can reflect an incomplete scan. The view shows declared allergens, cross-contact and manufacturer warnings, with the original quotes and ingredient references. A score never certifies that a food is safe for an allergy.
+- Printed MRP and manually entered purchase price are shown separately. Price per 100 is calculated only with one unambiguous package weight or volume and a known currency. Mass and volume prices remain separate, and currencies are never converted. Package price does not establish current local availability or price.
+
+## Storage and requests
+
+Version 1 comparison storage keeps up to four validated results, price entries and optional metadata-free, resized first-photo thumbnails in this browser. It does not keep full-size photos or merge variants. Removing or clearing products removes their local comparison records. The scanner sends photos only when the shopper starts analysis. Reusing a scan, switching profiles, changing the comparison basis and editing price do not contact Gemini. Product discovery, accounts, synchronization and an external catalog are outside Phase 6A.

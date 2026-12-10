@@ -1,0 +1,114 @@
+// Run with the same optional local Playwright/Chromium setup as premium.browser.mjs.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { normalizeAnalysis } from '../shared/packaged-food.ts';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
+const port = 5184;
+const base = `http://127.0.0.1:${port}`;
+const server = spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','--host','127.0.0.1','--port',String(port),'--strictPort'],
+  {stdio:['ignore','pipe','inherit']});
+const picture = 'public/packaged-groceries.webp';
+const obs=(field,value,unit='',evidence=value)=>({field,value,unit,evidence,basis:''});
+function fixture(name, protein, sugar, count) {
+  const rows = [['Protein','g',protein],['Fibre','g','6'],['Added sugars','g',sugar],['Sodium','mg','110'],
+    ['Saturated fat','g','1'],['Zinc','mg','<5'],['Energy','kcal','400']];
+  const observations = [obs('product_name',name),obs('serving_size','50','g','Serving size 50 g'),
+    obs('mrp','120','₹','MRP ₹120'),obs('package_weight','500','g','Net quantity 500 g')];
+  const one = {photo:1,quality:'readable',match:'same_product',identityEvidence:'',observations,
+    ingredientsEvidence:'Ingredients: Refined wheat flour, Sugar.',
+    nutritionTables:[{headings:['Per 100 g'],rows:rows.map(([label,unit,value])=>({label,unit,cells:[value]}))}]};
+  return normalizeAnalysis({relationship:'same_product',photos:count===1 ? [one] : [
+    {...one,identityLinks:[{photo:2,evidence:'Same name and blue emblem printed above product details on both angles.'}]},
+    {photo:2,quality:'readable',match:'same_product',identityEvidence:'',observations:[obs('product_name',name)],
+      identityLinks:[{photo:1,evidence:'Same name and blue emblem printed above product details on both angles.'}]},
+  ]},count);
+}
+let browser;
+try {
+  await Promise.race([new Promise((resolve)=>server.stdout.on('data',(chunk)=>{if(chunk.toString().includes(base))resolve();})),
+    once(server,'exit').then(()=>{throw new Error('Vite preview did not start.');})]);
+  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined,
+    args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+  const page=await browser.newPage({viewport:{width:1280,height:850}, reducedMotion:'reduce'});
+  page.setDefaultTimeout(8000);
+  await page.goto(base+'/scanner');
+  await page.evaluate(()=>localStorage.setItem('foodlens.nutrition-profiles.v1',JSON.stringify({version:1,activeId:'protein',profiles:[
+    {id:'protein',name:'Protein goal',goals:['high_protein'],allergies:[],custom:''},
+    {id:'sugar',name:'Lower sugar',goals:['lower_sugar'],allergies:[],custom:''},
+    {id:'wheat',name:'Wheat allergy',goals:['high_protein'],allergies:['wheat'],custom:''},
+  ]})));
+  await page.reload();
+  const requests = [];
+  const batches = [{name:'First biscuit',protein:'3',sugar:'0',count:1},
+    {name:'Second biscuit',protein:'10',sugar:'8',count:2},{name:'Replacement biscuit',protein:'10',sugar:'0',count:1}];
+  await page.route('**/api/packaged-food/analyze', async (route) => {
+    const batch = batches[requests.length];
+    const posted = route.request().postDataBuffer().toString('latin1');
+    const fields = [...posted.matchAll(/content-disposition: form-data; name="([^"]+)"; filename="([^"]+)"/gi)]
+      .map((entry)=>[entry[1],entry[2]]);
+    assert.deepEqual(fields,Array.from({length:batch.count},(_,index)=>['images',`photo-${index+1}.jpg`]));
+    requests.push(fields.length);
+    const result = fixture(batch.name,batch.protein,batch.sugar,batch.count);
+    assert.equal(result.status,'success');
+    await route.fulfill({json:result});
+  });
+  await page.getByLabel('Choose images').setInputFiles(picture);
+  await page.getByRole('button',{name:'Analyze Product'}).click();
+  await page.getByRole('button',{name:'Add to comparison'}).click();
+  await page.getByRole('status').getByText('Added to comparison').waitFor();
+  await page.getByRole('link',{name:'View comparison'}).click();
+  assert.equal(requests.length,1);
+  const saved = page.getByRole('region',{name:'Saved comparison products'});
+  await saved.getByRole('heading',{name:'First biscuit'}).waitFor();
+  assert.equal(await saved.locator('img').count(),1);
+  await page.getByRole('button',{name:'Add product'}).click();
+  const editor = page.getByRole('region',{name:'Scan a product for comparison'});
+  await editor.getByRole('button',{name:'Open camera'}).click();
+  await editor.getByRole('button',{name:/take photo/i}).click();
+  await editor.getByLabel('Choose images').setInputFiles(picture);
+  await editor.getByRole('heading',{name:'Selected photos (2)'}).waitFor();
+  await editor.getByRole('button',{name:'Analyze Product'}).click();
+  await editor.getByRole('button',{name:'Add to comparison'}).click();
+  await saved.getByRole('heading',{name:'Second biscuit'}).waitFor();
+  await page.getByRole('heading',{name:'Better match: Second biscuit'}).waitFor();
+  await page.getByLabel('Active nutrition profile').selectOption('sugar');
+  await page.getByRole('heading',{name:'Better match: First biscuit'}).waitFor();
+  assert.deepEqual(requests,[1,2]);
+  await page.getByLabel('Active nutrition profile').selectOption('wheat');
+  await page.getByRole('heading',{name:'No overall recommendation'}).waitFor();
+  await page.getByRole('heading',{name:'Direct matches in ingredients'}).first().waitFor();
+  assert.deepEqual(requests,[1,2]);
+  await page.getByLabel('Measurement basis').selectOption('serving');
+  assert.ok((await page.getByRole('row',{name:/Protein/}).innerText()).includes('1.5 g'));
+  const first = saved.locator('.comparison-product').filter({hasText:'First biscuit'});
+  await first.getByRole('button',{name:'Enter purchase price'}).click();
+  await first.getByLabel('Amount').fill('90');
+  await first.getByRole('button',{name:'Save price'}).click();
+  await first.getByText(/Actual purchase price.*18.00/).waitFor();
+  await page.reload();
+  await saved.getByRole('heading',{name:'Second biscuit'}).waitFor();
+  await first.getByText(/Actual purchase price/).waitFor();
+  await saved.getByRole('button',{name:'Rescan or replace Second biscuit'}).click();
+  await editor.getByLabel('Choose images').setInputFiles(picture);
+  await editor.getByRole('button',{name:'Analyze Product'}).click();
+  await editor.getByRole('button',{name:'Save replacement'}).click();
+  await saved.getByRole('heading',{name:'Replacement biscuit'}).waitFor();
+  assert.equal(await saved.getByRole('heading',{name:'Second biscuit'}).count(),0);
+  assert.deepEqual(requests,[1,2,1]);
+  for (const width of [320, 390]) {
+    await page.setViewportSize({width,height:780});
+    assert.ok(await page.getByRole('main').evaluate((el)=>el.scrollWidth<=el.clientWidth));
+    assert.ok(await page.getByRole('region',{name:'Side-by-side nutrients'}).evaluate((el)=>el.scrollWidth>el.clientWidth));
+  }
+  await saved.getByRole('button',{name:'Remove First biscuit'}).click();
+  assert.equal(await page.getByRole('heading',{name:'Nutrition comparison'}).count(),0);
+  await page.getByRole('button',{name:'Clear comparison'}).click();
+  await page.reload();
+  assert.equal(await saved.count(),0);
+  console.log('Chrome passed scanner reuse, one separate two-photo batch with a test camera, profile and allergen updates, serving comparison, prices, replacement, mobile overflow, removal, and clear.');
+} finally {
+  await browser?.close();
+  server.kill();
+}

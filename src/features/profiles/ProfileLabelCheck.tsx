@@ -1,3 +1,5 @@
+import { AskCoach } from '../coach/handoff';
+import type { SuccessfulScan } from '../comparison/store';
 import { useState } from 'react';
 import type { ManualAmount } from './match-score';
 import { UserRound } from 'lucide-react';
@@ -7,7 +9,7 @@ import { PersonalAllergenAlerts } from './PersonalAllergenAlerts';
 import { profileLabelNotes } from './profile-label-notes';
 import { MatchScore } from './MatchScore';
 
-export function ProfileLabelCheck({ result, limited = false }: { result: LabelResult; limited?: boolean }) {
+export function ProfileLabelCheck({ result, limited = false, scan }: { result: LabelResult; limited?: boolean; scan?: SuccessfulScan }) {
   const { activeProfile } = useProfiles();
   const [manual, setManual] = useState<ManualAmount[]>([]);
   if (!activeProfile) return null;
@@ -23,6 +25,9 @@ export function ProfileLabelCheck({ result, limited = false }: { result: LabelRe
         <PersonalAllergenAlerts result={notes.allergens} allergies={activeProfile.allergies} limited={limited} />
       )}
       <MatchScore result={result} goals={activeProfile.goals} manual={manual} setManual={setManual} />
+      {scan && manual.length > 0 && <div className="mt-2"><AskCoach attachment={{
+        product: { id: 'current-scan', result: scan, photoCount: 1 }, corrections: manual,
+      }}>Ask about the corrected score</AskCoach></div>}
       {notes.goals.length > 0 && (
         <ul className="mt-2 space-y-1">{notes.goals.map(({ title, text }) => (
           <li key={title}><strong>{title}:</strong> {text}</li>

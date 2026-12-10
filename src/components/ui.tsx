@@ -1,11 +1,13 @@
+import { useLanguage } from '../features/i18n/LanguageProvider';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
 export function PageHeading({ title, children }: { title: string; children: ReactNode }) {
+  const {t}=useLanguage();
   return (
     <header className="mb-7">
-      <h1 className="page-title">{title}</h1>
-      <p className="muted mt-2 max-w-2xl">{children}</p>
+      <h1 className="page-title">{t(title)}</h1>
+      <p className="muted mt-2 max-w-2xl">{typeof children==='string'?t(children):children}</p>
     </header>
   );
 }

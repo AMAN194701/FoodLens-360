@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider';
 import { useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { Select } from '../../components/Select';
@@ -24,6 +25,7 @@ function showRange([low, high]: [number, number], unit: string, openLow: boolean
 export function MatchScore({ result, goals, manual, setManual }: {
   result: LabelResult; goals: Goal[]; manual: ManualAmount[]; setManual: Dispatch<SetStateAction<ManualAmount[]>>;
 }) {
+  const {t:uiText}=useLanguage();
   const [selected, setSelected] = useState<Criterion>('protein');
   const [basisChoice, setBasis] = useState<ScoreBasis>();
   const [printedValue, setPrintedValue] = useState('');
@@ -33,7 +35,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
   const limited = match.status === 'scored' && match.range[0] !== match.range[1];
 
   return (
-    <section className="match-score" aria-label="FoodLens Match Score">
+    <section className="match-score" aria-label={uiText("FoodLens Match Score")}>
       <div className="match-score-header">
         <div className="match-score-ring" aria-hidden="true" data-tone={ring.tone}>
           <svg viewBox="0 0 76 76" aria-hidden="true">
@@ -44,18 +46,18 @@ export function MatchScore({ result, goals, manual, setManual }: {
           <span>{match.score ?? <Gauge size={26} />}{match.score !== null && <small>/ 100</small>}</span>
         </div>
         <div>
-          <h4 className="font-semibold">FoodLens Match Score</h4>
-          <p className="muted">A preference match for your nutrition goals. Check allergens and package warnings separately.</p>
+          <h4 className="font-semibold">{uiText("FoodLens Match Score")}</h4>
+          <p className="muted">{uiText("A preference match for your nutrition goals. Check allergens and package warnings separately.")}</p>
           <div className="mt-1" aria-live="polite">
             {match.status === 'scored' ? (
-              <p><strong>{match.score} out of 100</strong>{match.provisional && ' · Provisional'} · {scoreBasisLabels[match.basis]}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
-            ) : <p><strong>Insufficient information.</strong> {match.reason}</p>}
+              <p><strong>{match.score} out of 100</strong>{match.provisional && ' · Provisional'} · {uiText(scoreBasisLabels[match.basis])}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
+            ) : <p><strong>{uiText("Insufficient information.")}</strong> {match.reason}</p>}
           </div>
         </div>
       </div>
       <div className="match-completeness">
-        <p><strong>Data completeness</strong> · {match.completeness.percent}%</p>
-        <progress aria-label="Nutrition data completeness" max={100} value={match.completeness.percent} />
+        <p><strong>{uiText("Data completeness")}</strong> · {match.completeness.percent}%</p>
+        <progress aria-label={uiText("Nutrition data completeness")} max={100} value={match.completeness.percent} />
         {match.status === 'scored' && match.provisional && (
           <p className="muted">Some amounts are missing, shown as limits, or corrected by you. Missing criteria earn no points.</p>
         )}
@@ -66,7 +68,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
         <p className="muted">{match.completeness.count} of {match.completeness.total} nutrients could be used for this profile. Missing amounts reduce completeness.</p>
       </div>
       <details className="match-explanation">
-        <summary>Which nutrients affect the score?</summary>
+        <summary>{uiText("Which nutrients affect the score?")}</summary>
         <p className="muted mt-1">
           {match.basis === 'serving' && match.serving ? `Amounts use one printed serving (${match.serving.amount} ${match.serving.unit}). `
             : `Amounts are compared ${scoreBasisLabels[match.basis].toLowerCase()}. FoodLens uses a standard amount when the label supports it. `}
@@ -75,14 +77,14 @@ export function MatchScore({ result, goals, manual, setManual }: {
         <ul className="match-criteria">
           {match.criteria.map((item) => (
             <li key={item.id}>
-              <div className="match-criterion-title"><strong>{item.label}</strong></div>
+              <div className="match-criterion-title"><strong>{uiText(item.label)}</strong></div>
               {item.impact !== 'unavailable' && (
                 <p>{showRange(item.amountRange, item.unit, item.openLow, item.openHigh)}{item.confirmed && ' · Corrected by you'}</p>
               )}
-              <p className="muted">{explainCriterion(item, match.basis, goals)}</p>
+              <p className="muted">{uiText(explainCriterion(item, match.basis, goals))}</p>
               {item.sources.length > 0 && (
                 <details className="analysis-reading muted">
-                  <summary>See original label readings</summary>
+                  <summary>{uiText("See original label readings")}</summary>
                   {[...new Set(item.sources.map(({ photo, evidence }) => `Photo ${photo} · ${evidence}`))]
                     .map((source) => <p key={source}>{source}</p>)}
                 </details>
@@ -99,7 +101,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
       </details>
       <details className="match-explanation">
         <summary>Advanced options</summary>
-        <h5 className="font-semibold mt-2">Correct a scanned value</h5>
+        <h5 className="font-semibold mt-2">{uiText("Correct a scanned value")}</h5>
         <p className="muted mt-1">Use the original package to enter the exact amount and basis. Corrections apply to this scan’s score on this device. The original scan and label evidence stay visible.</p>
           <form className="manual-score-form mt-2" onSubmit={(event) => {
             event.preventDefault();
@@ -108,14 +110,12 @@ export function MatchScore({ result, goals, manual, setManual }: {
             setManual((previous) => [...previous.filter((entry) => entry.id !== selected || entry.basis !== basis), { id: selected, basis, value }]);
             setPrintedValue('');
           }}>
-            <label className="field-label">Nutrient
-              <Select aria-label="Nutrient" value={selected} onChange={(event) => setSelected(event.target.value as Criterion)}>
-                {(Object.keys(scoreRules) as Criterion[]).map((id) => <option key={id} value={id}>{scoreRules[id].label}</option>)}
+            <label className="field-label">{uiText("Nutrient")}<Select aria-label={uiText("Nutrient")} value={selected} onChange={(event) => setSelected(event.target.value as Criterion)}>
+                {(Object.keys(scoreRules) as Criterion[]).map((id) => <option key={id} value={id}>{uiText(scoreRules[id].label)}</option>)}
               </Select>
             </label>
-            <label className="field-label">Printed basis
-              <Select aria-label="Printed basis" value={basis} onChange={(event) => setBasis(event.target.value as ScoreBasis)}>
-                {(['serving', 'hundred_g', 'hundred_ml'] as ScoreBasis[]).map((id) => <option key={id} value={id}>{scoreBasisLabels[id]}</option>)}
+            <label className="field-label">{uiText("Printed basis")}<Select aria-label={uiText("Printed basis")} value={basis} onChange={(event) => setBasis(event.target.value as ScoreBasis)}>
+                {(['serving', 'hundred_g', 'hundred_ml'] as ScoreBasis[]).map((id) => <option key={id} value={id}>{uiText(scoreBasisLabels[id])}</option>)}
               </Select>
             </label>
             <label className="field-label">Exact amount ({scoreRules[selected].unit})

@@ -1,0 +1,41 @@
+# Offline architecture
+
+After a successful first online visit, FoodLens can reopen the public application shell and run existing local engines. Guest mode does not need an account. A signed-in workspace stays accessible while the existing local session remains usable. When it expires, FoodLens hides that workspace until the user can sign in again. Guest and account records are never merged on reconnect.
+
+## Online versus offline
+
+| Feature | Offline after initial installation | Internet requirement |
+| --- | --- | --- |
+| Shell, homepage, language selection, themes and supported routes | Yes | First asset download and app updates |
+| Saved products, summaries, Match Score, ingredients, allergies and marketing claim checks | Yes, from available local analyses | Extraction from a new photo |
+| Product comparison and grocery optimization | Yes, from previously saved results and prices | New label extraction or catalogue discovery |
+| Nutrition diary and targets | Yes, including new entries and analyses of recorded intake | Optional authorized cloud sync |
+| Alternatives | Saved scans and eligible cached category records, with source and retrieval date | Broader Open Food Facts lookup |
+| Nutrition Coach | Supported local questions and locally available evidence | Optional Gemini question interpretation |
+| Camera, photo upload and pending drafts | Yes on capable secure-context browsers | Submission of a pending scan for Gemini analysis |
+| Account registration, login, verification, recovery and synchronization | Local changes remain on the device | Supabase requests and current authentication |
+| External source pages and product images | Depend on the external service or browser cache | New external content |
+
+Connection status reflects browser signals. Provider failures are handled by the requesting feature even when the browser reports a connection. **Sync enabled data** and **Sync or retry** still check account ownership, prior opt-in and cloud revisions. Going online does not change sync preferences or begin uploads.
+
+## What is stored
+
+Existing versioned browser storage holds profiles, saved histories, comparisons, baskets, diaries and optional Coach conversations. Guest and account-specific keys remain unchanged, so existing records need no migration. The `foodlens-offline` IndexedDB database adds two stores.
+
+- `scan-drafts` keys records by workspace and draft ID. Each draft records creation and edit timestamps, up to five photos, an explicit approval timestamp, attempt count, expiring submission lease and retry time. After a successful analysis, it retains structured readings in place of stored photos. These results can be reopened or explicitly saved to Scan History, from which existing export and cloud consent flows apply.
+- `public-catalogue` stores up to 12 bounded category results with retrieval timestamps. It retains validated catalogue data and attribution, using the same eligibility rules as online alternatives. Offline access expires after 24 hours. Old entries are pruned on the next successful write. Barcode lookup keys and individual barcode matches are not stored in this persistent cache. The store has no account identifiers or private application data. Use **Device storage** in the scanner to inspect or clear it. Images remain external and no generic image cache is added.
+
+The version-one draft store upgrades to version two by adding the public catalogue store. Drafts and localStorage histories remain intact. Quota failures leave the selected photos visible and existing drafts untouched. Limits are eight drafts and 50 MiB of saved photo bytes per workspace, subject to browser quota. Browsers can evict offline files. Browser-local records have no FoodLens-managed encryption. Remove drafts on a shared device or use the account device-data removal control.
+
+## Pending scan flow
+
+1. Capture or choose one package’s photos. Choose **Save draft** to persist them on this device.
+2. Use **Open draft** to preview or edit it. Apply any changed selection with **Update draft** before analysis. A saved draft can be deleted without submitting it.
+3. After reconnecting, choose **Analyze Product**. A transaction acquires one 60-second lease per draft. The existing scanner submission strips source metadata, checks the image and uses a 45-second request deadline.
+4. Failed or cancelled requests preserve the draft. Failures use a retry delay or the provider’s retry time. Retrying requires another user action. An abandoned lease eventually expires. A successful analysis removes the stored photos and leaves the original structured readings available for reopening.
+
+No Service Worker background sync or background upload is used. Experimental offline OCR is **deferred**. Tesseract.js would require Worker, WebAssembly, and language-data downloads plus validation on dense tables and low-quality images in each language. Offline photos are pending evidence until the user explicitly requests online extraction. [Tesseract.js project and limitations](https://github.com/naptha/tesseract.js) · [IndexedDB storage guidance](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB)
+
+## Benchmarks and tests
+
+The nutrition benchmark used Node.js on arm64 macOS 15.6.1 with 50 synthetic snapshots, 18 nutrients per snapshot and the same 70-day history as Phase 10. The medians across nine runs were 5.44 ms, 9.06 ms, and 19.30 ms for 100, 1,000 and 5,000 entry aggregations. These timings exclude disk, rendering and network calls. See the [PWA browser benchmark](PWA.md#production-browser-benchmark) for cache and storage measurements.

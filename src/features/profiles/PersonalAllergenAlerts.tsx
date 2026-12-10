@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider';
 import { ShieldAlert } from 'lucide-react';
 import type { matchProfileAllergens } from './allergen-match';
 import { allergyLabels } from './profiles';
@@ -12,48 +13,50 @@ const sectionNames = {
   precautionary: 'cross-contact statement',
 };
 
-export function PersonalAllergenAlerts({ result, allergies, limited }: { result: Result; allergies: Allergy[]; limited: boolean }) {
+export function PersonalAllergenAlerts({ result, allergies, limited, catalogue = false }: { result: Result; allergies: Allergy[]; limited: boolean; catalogue?: boolean }) {
+  const {t:uiText}=useLanguage();
   const flagged = result.declared.length || result.ingredients.length || result.precautionary.length || result.uncertain.length;
   return (
-    <section className="personal-allergen-alerts" aria-label="Personalized allergen warnings">
+    <section className="personal-allergen-alerts" aria-label={uiText("Personalized allergen warnings")}>
       <div className="flex items-center gap-2">
         <ShieldAlert size={18} aria-hidden="true" />
-        <h4 className="font-semibold">Your allergy check</h4>
+        <h4 className="font-semibold">{uiText("Your allergy check")}</h4>
       </div>
-      <p className="muted mt-1">Selected allergies: {allergies.map((allergy) => allergyLabels[allergy]).join(', ')}.</p>
+      <p className="muted mt-1">Selected allergies: {allergies.map((allergy) => uiText(allergyLabels[allergy])).join(', ')}.</p>
       <div aria-live="polite">
-        <AllergenGroup title="Direct matches in declared allergens" matches={result.declared} direct />
-        <AllergenGroup title="Direct matches in ingredients" matches={result.ingredients} direct />
-        <AllergenGroup title="Possible cross-contact matches" matches={result.precautionary} />
-        <AllergenGroup title="Unclear allergen wording" matches={result.uncertain} />
-        {!flagged && <p className="mt-2">No matching words were found in the text we could read.</p>}
+        <AllergenGroup catalogue={catalogue} title={uiText("Direct matches in declared allergens")} matches={result.declared} direct />
+        <AllergenGroup catalogue={catalogue} title={uiText("Direct matches in ingredients")} matches={result.ingredients} direct />
+        <AllergenGroup catalogue={catalogue} title={uiText("Possible cross-contact matches")} matches={result.precautionary} />
+        <AllergenGroup catalogue={catalogue} title={uiText("Unclear allergen wording")} matches={result.uncertain} />
+        {!flagged && <p className="mt-2">{uiText("No matching words were found in the text we could read.")}</p>}
         {result.missing.length > 0 && (
-          <p className="mt-2"><strong>Not available from the scan:</strong> {result.missing.map((channel) => sectionNames[channel]).join(', ')}.</p>
+          <p className="mt-2"><strong>{catalogue ? 'Not available from the catalogue:' : 'Not available from the scan:'}</strong> {result.missing.map((channel) => sectionNames[channel]).join(', ')}.</p>
         )}
         {(limited || result.incomplete || result.uncertain.length > 0) && (
-          <p className="mt-2"><strong>Allergy information is incomplete or unclear.</strong> Check the original package.</p>
+          <p className="mt-2"><strong>{uiText("Allergy information is incomplete or unclear.")}</strong> {uiText("Check the original package.")}</p>
         )}
       </div>
-      <p className="muted mt-2">Check the original package for every allergy, even when no words match. Follow allergy warnings regardless of the Match Score.</p>
+      <p className="muted mt-2">{uiText("Check the original package for every allergy, even when no words match. Follow allergy warnings regardless of the Match Score.")}</p>
     </section>
   );
 }
 
-function AllergenGroup({ title, matches, direct = false }: { title: string; matches: Match[]; direct?: boolean }) {
+function AllergenGroup({ title, matches, direct = false, catalogue }: { title: string; matches: Match[]; direct?: boolean; catalogue: boolean }) {
+  const {t}=useLanguage();
   if (!matches.length) return null;
   return (
     <div className={`personal-allergen-group${direct ? ' personal-allergen-direct' : ''}`}>
-      <h5 className="font-semibold">{title}</h5>
+      <h5 className="font-semibold">{t(title)}</h5>
       <ul>
         {matches.map(({ allergy, sources }) => {
           const photos = [...new Set(sources.map(({ photo }) => photo))].sort((a, b) => a - b);
           const terms = [...new Set(sources.flatMap((source) => source.terms))];
           return (
             <li key={allergy}>
-              <strong>{allergyLabels[allergy]}</strong> · {terms.join(', ')}
+              <strong>{t(allergyLabels[allergy])}</strong> · {terms.join(', ')}
               <details className="analysis-reading muted">
-                <summary>Label evidence · {photos.length === 1 ? 'Photo' : 'Photos'} {photos.join(', ')}</summary>
-                {sources.map(({ photo, evidence }) => <p key={`${photo}:${evidence}`}>Photo {photo} · {evidence}</p>)}
+                <summary>{catalogue ? 'Catalogue evidence' : `Label evidence · ${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}`}</summary>
+                {sources.map(({ photo, evidence }) => <p key={`${photo}:${evidence}`}>{!catalogue && `Photo ${photo} · `}{evidence}</p>)}
               </details>
             </li>
           );

@@ -1,9 +1,15 @@
+import { coachPath } from '../shared/coach.ts';
+import { handleCoach } from './coach.ts';
+import { analysisLimiter } from './analysis-limit.ts';
+import { cataloguePath } from '../shared/catalogue.ts';
+import { handleCatalogue } from './catalogue.ts';
 import { imageMime } from '../shared/image-format.ts';
 import { analysisPath, maxPhotoBytes, maxPhotos } from '../shared/packaged-food.ts';
 import { analyzeImages, GeminiError, prioritizeSummary } from './gemini.ts';
 import type { GeminiFailure } from './gemini.ts';
 
 type Env = { GEMINI_API_KEY?: string };
+const productionLimit=analysisLimiter();
 const maxBodyBytes = maxPhotoBytes * maxPhotos + 64 * 1024;
 
 class RequestError extends Error {
@@ -82,8 +88,10 @@ const geminiFailures: Record<Exclude<GeminiFailure, 'quota'>, { status: number; 
   unavailable: { status: 503, error: 'Gemini is temporarily unavailable. Try again in a moment.' },
 };
 
-export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch): Promise<Response> {
+export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch, admit?:ReturnType<typeof analysisLimiter>): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === coachPath) return handleCoach(request, env.GEMINI_API_KEY, send);
+  if (url.pathname === cataloguePath) return handleCatalogue(request, send);
   if (url.pathname !== analysisPath) return json({ error: 'Endpoint not found.' }, 404);
   if (request.method !== 'POST') return json({ error: 'Use POST to submit photos.' }, 405, { Allow: 'POST' });
 
@@ -102,6 +110,10 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
       ? json({ error: error.message }, error.status)
       : json({ error: 'The photos could not be read. Choose them again and retry.' }, 400);
   }
+
+  const retryAfter=admit?.((request.headers.get('CF-Connecting-IP')??'shared').slice(0,64))??0;
+  if (retryAfter) return json({code:'analysis_rate_limited',error:'The scanner is busy. Try again shortly.',retryAfter},429,
+    {'Retry-After':String(retryAfter)});
 
   try {
     const result = await analyzeImages(images, key, send);
@@ -133,6 +145,6 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
 
 export default {
   fetch(request: Request, env: Env) {
-    return handleRequest(request, env);
+    return handleRequest(request, env, fetch, productionLimit);
   },
 };

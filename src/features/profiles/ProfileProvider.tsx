@@ -1,3 +1,4 @@
+import { guest, workspaceKey } from '../cloud/policy';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { addProfile, editProfile, parseProfileStore, removeProfile, selectProfile, storageKey } from './profiles';
@@ -15,34 +16,35 @@ type ProfileContextValue = {
 
 const ProfileContext = createContext<ProfileContextValue | undefined>(undefined);
 
-function loadProfiles() {
+function loadProfiles(key:string) {
   try {
-    return { store: parseProfileStore(window.localStorage.getItem(storageKey)), unavailable: false };
+    return { store: parseProfileStore(window.localStorage.getItem(key)), unavailable: false };
   } catch {
     return { store: parseProfileStore(null), unavailable: true };
   }
 }
 
-export function ProfileProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState(loadProfiles);
+export function ProfileProvider({ children, owner=guest }: { children: ReactNode; owner?:string }) {
+  const key=workspaceKey(storageKey,owner);
+  const [data, setData] = useState(()=>loadProfiles(key));
   const current = useRef(data.store);
 
   useEffect(() => {
     function sync(event: StorageEvent) {
-      if (event.key !== storageKey && event.key !== null) return;
+      if (event.key !== key && event.key !== null) return;
       const store = parseProfileStore(event.newValue);
       current.current = store;
       setData({ store, unavailable: false });
     }
     window.addEventListener('storage', sync);
     return () => window.removeEventListener('storage', sync);
-  }, []);
+  }, [key]);
 
   function persist(store: ProfileStore) {
     if (store === current.current) return;
     current.current = store;
     try {
-      window.localStorage.setItem(storageKey, JSON.stringify(store));
+      window.localStorage.setItem(key, JSON.stringify(store));
       setData({ store, unavailable: false });
     } catch {
       setData({ store, unavailable: true });

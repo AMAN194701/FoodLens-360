@@ -1,3 +1,4 @@
+import { useLanguage } from '../features/i18n/LanguageProvider';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { CircleUserRound, Lock, Plus, Users } from 'lucide-react';
@@ -11,6 +12,7 @@ import { allergyLabels, customLimit, goalLabels, nameLimit } from '../features/p
 import type { Allergy, Goal, NutritionProfile, ProfileDraft } from '../features/profiles/profiles';
 
 export function Profile() {
+  const {t:uiText}=useLanguage();
   const { store, storageUnavailable, choose, remove } = useProfiles();
   const [editor, setEditor] = useState<{ mode: 'create' } | { mode: 'edit'; id: string }>();
   const [message, setMessage] = useState('');
@@ -19,14 +21,13 @@ export function Profile() {
   return (
     <>
       <header className="household-header">
-        <div><h1 className="page-title">Household profiles</h1><p className="muted mt-1">Keep separate nutrition goals and allergies for each person.</p></div>
+        <div><h1 className="page-title">{uiText("Household profiles")}</h1><p className="muted mt-1">{uiText("Keep separate nutrition goals and allergies for each person.")}</p></div>
         <button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}>
-          <Plus size={17} aria-hidden="true" /> Add Profile
-        </button>
+          <Plus size={17} aria-hidden="true" /> {uiText("Add Profile")}</button>
       </header>
       <div className="household-toolbar">
         {store.profiles.length > 0 && <ProfileSelector />}
-        <p className="muted household-privacy"><Lock size={16} aria-hidden="true" /> Pictures, allergies and preferences stay on this device.</p>
+        <p className="muted household-privacy"><Lock size={16} aria-hidden="true" /> Pictures stay on this device. Profile details stay local unless you choose to sync them in Account Settings.</p>
       </div>
       {storageUnavailable && <p className="muted mt-2" role="alert">Browser storage is unavailable. Changes may be lost on reload.</p>}
       {!store.profiles.length && !editor && <Panel className="household-empty"><IconTile icon={Users} /><p>Add a profile to personalize your label checks.</p></Panel>}
@@ -36,7 +37,7 @@ export function Profile() {
           onSaved={() => { setEditor(undefined); setMessage(selected ? 'Changes saved.' : 'Profile added.'); }} />
       )}
       {store.profiles.length > 0 && (
-        <div className="profile-card-list" aria-label="Saved profiles">
+        <div className="profile-card-list" aria-label={uiText("Saved profiles")}>
           {store.profiles.map((profile) => (
             <Panel key={profile.id} className={`household-card ${store.activeId === profile.id ? "household-active" : ""}`}>
               <div className="flex items-center gap-3">
@@ -48,7 +49,7 @@ export function Profile() {
               </div>
               <p className="muted mt-2">{profile.allergies.length} {profile.allergies.length === 1 ? 'allergy' : 'allergies'} selected</p>
               {profile.goals.length > 0 && <ul className="household-goals" aria-label="Saved goals">
-                {profile.goals.map((goal) => <li key={goal}>{goalLabels[goal]}</li>)}
+                {profile.goals.map((goal) => <li key={goal}>{uiText(goalLabels[goal])}</li>)}
               </ul>}
               <div className="mt-3 flex flex-wrap gap-2">
                 {store.activeId !== profile.id && <button type="button" className="button primary" aria-label={`Switch to ${profile.name}`}
@@ -79,6 +80,7 @@ function createProfileId() {
 function ProfileEditor({ profile, onSaved, onCancel }: {
   profile?: NutritionProfile; onSaved: () => void; onCancel: () => void;
 }) {
+  const {t:uiText}=useLanguage();
   const { add, edit } = useProfiles();
   const [draft, setDraft] = useState<ProfileDraft>(() => profile
     ? { name: profile.name, goals: profile.goals, allergies: profile.allergies, custom: profile.custom, picture: profile.picture }
@@ -126,8 +128,7 @@ function ProfileEditor({ profile, onSaved, onCancel }: {
             onClick={() => setDraft((current) => ({ ...current, picture: undefined }))}>Remove picture</button>}
           {preparing && <p className="muted" role="status">Resizing picture…</p>}
         </div>
-        <label className="field-label">Profile name
-          <input className="field" value={draft.name} maxLength={nameLimit} required onChange={(event) => {
+        <label className="field-label">{uiText("Profile name")}<input className="field" value={draft.name} maxLength={nameLimit} required onChange={(event) => {
             setDraft({ ...draft, name: event.target.value }); setError('');
           }} />
         </label>
@@ -138,7 +139,7 @@ function ProfileEditor({ profile, onSaved, onCancel }: {
             {(Object.keys(goalLabels) as Goal[]).map((goal) => (
               <label key={goal}><input type="checkbox" checked={draft.goals.includes(goal)} onChange={(event) => {
                 setDraft({ ...draft, goals: event.target.checked ? [...draft.goals, goal] : draft.goals.filter((item) => item !== goal) });
-              }} />{goalLabels[goal]}</label>
+              }} />{uiText(goalLabels[goal])}</label>
             ))}
           </div>
         </fieldset>
@@ -149,19 +150,18 @@ function ProfileEditor({ profile, onSaved, onCancel }: {
             {(Object.keys(allergyLabels) as Allergy[]).map((allergy) => (
               <label key={allergy}><input type="checkbox" checked={draft.allergies.includes(allergy)} onChange={(event) => {
                 setDraft({ ...draft, allergies: event.target.checked ? [...draft.allergies, allergy] : draft.allergies.filter((item) => item !== allergy) });
-              }} />{allergyLabels[allergy]}</label>
+              }} />{uiText(allergyLabels[allergy])}</label>
             ))}
           </div>
         </fieldset>
-        <label className="field-label profile-custom">Custom dietary preferences
-          <textarea className="field" value={draft.custom} maxLength={customLimit} rows={3}
+        <label className="field-label profile-custom">{uiText("Custom dietary preferences")}<textarea className="field" value={draft.custom} maxLength={customLimit} rows={3}
             placeholder="For example, prefer whole grains"
             onChange={(event) => setDraft({ ...draft, custom: event.target.value })} />
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="flex flex-wrap gap-3">
           <button type="submit" className="button primary" disabled={preparing}>{profile ? 'Save Changes' : 'Save Profile'}</button>
-          <button type="button" className="button secondary" onClick={onCancel}>Cancel</button>
+          <button type="button" className="button secondary" onClick={onCancel}>{uiText("Cancel")}</button>
         </div>
       </form>
     </Panel>

@@ -1,9 +1,14 @@
+import { useLanguage } from '../i18n/LanguageProvider';
+import { useAuth } from '../cloud/AuthProvider';
+import { PendingScans } from '../offline/PendingScans';
+import type { ScanDraft } from '../offline/drafts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { Camera, ImagePlus } from 'lucide-react';
 import { IconTile, Panel } from '../../components/ui';
 import { CameraPreview } from './CameraPreview';
 import { PackagedAnalysis } from './PackagedAnalysis';
+import type { ScanAction } from './PackagedAnalysis';
 import { imageAccept, validateImage } from './images';
 import { useCamera } from './useCamera';
 
@@ -21,7 +26,11 @@ function PhotoPreview({ file }: { file: File }) {
   return url ? <img src={url} alt={`Preview of ${file.name}`} /> : null;
 }
 
-export function CapturePanel() {
+export function CapturePanel({ scanAction, showProfile, afterResult, offlineDrafts = false }: { scanAction?: ScanAction; showProfile?: boolean; afterResult?: ScanAction; offlineDrafts?: boolean }) {
+  const {t:uiText}=useLanguage();
+  const {owner}=useAuth();
+  const [draft,setDraft]=useState<ScanDraft>();
+  const [draftRevision,setDraftRevision]=useState(0);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const files = useMemo(() => photos.map(({ file }) => file), [photos]);
   const [feedback, setFeedback] = useState('');
@@ -94,10 +103,18 @@ export function CapturePanel() {
     setFeedback(retakeId === undefined ? 'Photo captured.' : 'Photo retaken.');
   }
 
+  function openDraft(next?:ScanDraft) {
+    close();
+    setFeedback('');
+    setErrors([]);
+    setDraft(next);
+    setPhotos(next?.files.map((file)=>({file,id:nextId.current++})) ?? []);
+  }
+
   return (
     <Panel className="capture-panel">
-      <h2>Add photos</h2>
-      <p className="muted mt-2">Frame the nutrition and ingredient labels so the text is readable. Photograph the barcode digits if visible.</p>
+      <h2>{uiText("Add photos")}</h2>
+      <p className="muted mt-2">{uiText("Frame the nutrition and ingredient labels so the text is readable. Photograph the barcode digits if visible.")}</p>
       <div
         className={`capture-stage${dragging ? ' is-dragging' : ''}`}
         data-testid="photo-drop-zone"
@@ -129,14 +146,12 @@ export function CapturePanel() {
       <div className="flex flex-wrap gap-3">
         {camera.status === 'closed' ? (
           <button className="button secondary" type="button" onClick={() => openCamera()}>
-            <Camera size={18} aria-hidden="true" /> Open camera
-          </button>
+            <Camera size={18} aria-hidden="true" /> {uiText("Open camera")}</button>
         ) : (
-          <button className="button secondary" type="button" onClick={() => { close(); setFeedback('Camera closed.'); }}>Close camera</button>
+          <button className="button secondary" type="button" onClick={() => { close(); setFeedback('Camera closed.'); }}>{uiText("Close camera")}</button>
         )}
         <label className="button primary file-button">
-          <ImagePlus size={18} aria-hidden="true" /> Choose images
-          <input type="file" className="sr-only" accept={imageAccept} multiple onChange={(event) => chooseFiles(event)} />
+          <ImagePlus size={18} aria-hidden="true" /> {uiText("Choose images")}<input type="file" className="sr-only" accept={imageAccept} multiple onChange={(event) => chooseFiles(event)} />
         </label>
         <input type="file" ref={replacementInput} hidden accept={imageAccept} onChange={(event) => {
           const target = replacementId.current;
@@ -150,7 +165,7 @@ export function CapturePanel() {
         </ul>
       )}
       {photos.length > 0 && (
-        <section className="mt-5" aria-label="Selected photos">
+        <section className="mt-5" aria-label={uiText("Selected photos")}>
           <h3 className="font-semibold">Selected photos ({photos.length})</h3>
           <ul className="photo-grid">
             {photos.map(({ id, file }, index) => (
@@ -161,20 +176,21 @@ export function CapturePanel() {
                   <button type="button" className="button secondary" aria-label={`Replace ${file.name}`} onClick={() => {
                     replacementId.current = id;
                     replacementInput.current?.click();
-                  }}>Replace</button>
-                  <button type="button" className="button secondary" aria-label={`Retake ${file.name}`} disabled={camera.status !== 'closed'} onClick={() => openCamera(id)}>Retake</button>
+                  }}>{uiText("Replace")}</button>
+                  <button type="button" className="button secondary" aria-label={`Retake ${file.name}`} disabled={camera.status !== 'closed'} onClick={() => openCamera(id)}>{uiText("Retake")}</button>
                   <button type="button" className="button secondary" aria-label={`Remove ${file.name}`} onClick={() => {
                     if (retakeId === id && camera.status !== 'closed') close();
                     setPhotos((current) => current.filter((photo) => photo.id !== id));
                     setFeedback('Photo removed.');
-                  }}>Remove</button>
+                  }}>{uiText("Remove")}</button>
                 </div>
               </li>
             ))}
           </ul>
         </section>
       )}
-      <PackagedAnalysis files={files} />
+      {offlineDrafts && <PendingScans owner={owner} files={files} opened={draft} onOpen={openDraft} refresh={draftRevision} />}
+      <PackagedAnalysis draft={draft} onDraftChanged={()=>setDraftRevision((value)=>value+1)} files={files} scanAction={scanAction} showProfile={showProfile} afterResult={afterResult} />
     </Panel>
   );
 }

@@ -7,7 +7,7 @@ FoodLens uses a React web app and a TypeScript Cloudflare Worker focused on pack
 | React, TypeScript and Tailwind CSS | Camera capture, scan review, profiles, comparisons, diary, and localized UI. Capture labels and barcodes in photos and provide manual confirmation of printed amounts. |
 | Cloudflare | Host the web assets and route authenticated API calls through a Worker. Apply request and upload limits and rate limits at the API entry point. |
 | Supabase | Use Auth and PostgreSQL for accounts, profiles, products, evidence records, diary entries, and price observations. Use private Storage only for uploads that need temporary persistence. |
-| Gemini API | Use a server-side adapter for optional multimodal extraction and meal coaching. Validate structured output and enforce timeouts and budgets. Keep credentials server-side. |
+| Gemini API | Use a server-side adapter for multimodal extraction and optional coach question interpretation. Validate structured output and enforce timeouts and budgets. Keep credentials server-side. |
 | TypeScript domain modules | Normalize quantities, resolve evidence, apply allergen rules, compute scores and comparisons, and filter budget choices. Validate suggestions before presenting them. |
 
 ## Packaged analysis implementation
@@ -29,7 +29,7 @@ The Worker is configured for local use with public Worker and preview URLs disab
 1. The browser accepts a barcode, image, or manual entry. Crop and resize images where practical and strip metadata before approved transfers.
 2. The API checks the session, selects the product lookup or label extraction path, and returns reviewable fields or candidates. Missing products, low confidence, and timeouts lead to correction or manual entry.
 3. The domain modules attach evidence and serving basis, determine warning status, and compute derived values. Verified fields take precedence only when the product and quantity basis match. Conflicting values remain unresolved until reviewed.
-4. After user confirmation, save a diary snapshot with the selected profile, manually entered meal or packaged product, portion, per-field evidence, and model or ruleset versions where applicable. Retries use an idempotency key so a confirmed scan creates one entry.
+4. Only an explicit Log Consumption action creates a diary entry. Save the selected profile, manually entered ingredient or packaged product, actual portion and per-field evidence as an image-free snapshot. Scans and basket purchases do not create intake entries.
 
 ## Data contracts and access
 
@@ -46,3 +46,35 @@ Prefer open-source components such as React, TypeScript, Tailwind CSS, and Postg
 ## Public information routes
 
 The website footer and information-centre navigation use the same route registry. Each destination documents current preview capabilities or channel availability. Policy drafts reflect local profile storage and provider processing and require review before commercial deployment. Social icons are bundled from the MIT-licensed Bootstrap Icons release. The footer uses a text-only Google Play status until publication and brand approval.
+
+## Product comparison
+
+[Phase 6A comparison](COMPARISON.md) embeds the existing capture and analysis path and saves validated successful results in browser-local, versioned storage. Deterministic comparison rules use the same unit, serving, scoring and allergen logic as the scanner. No comparison, profile or price data is sent to Gemini.
+
+## Alternative discovery
+
+The Worker validates requests to Open Food Facts, rate-limits upstream lookups and normalizes attributed records. The browser combines those records with local scans and runs scoring and allergy checks locally. [Architecture and evidence rules](ALTERNATIVE_RECOMMENDATIONS.md)
+
+## Marketing claim verification
+
+The existing multimodal scan returns optional qualifying context on marketing readings. The Worker validates quotes, and the browser applies versioned FSSAI rules. Scan and comparison render the same assessments with independent scores and safety warnings. [Architecture and sources](CLAIM_VERIFICATION.md)
+
+## Grocery basket optimization
+
+A versioned browser store keeps shopping lists, quotes and saved plans. A Web Worker combines eligible scan and catalogue alternatives under budget and household constraints, independently of Gemini. [Solver design and benchmark](GROCERY_OPTIMIZATION.md)
+
+## Supabase accounts and ownership
+
+Phase 9 adds a lazy Supabase SDK, account-scoped local workspaces, owner-only database reads, and revision-aware mutation RPCs. Only explicitly selected groups leave the browser. See the [schema](DATABASE_SCHEMA.md), [authentication flow](AUTHENTICATION.md), and [cloud sync design](CLOUD_SYNC.md).
+
+## Nutrition diary and dashboard
+
+Phase 10 stores image-free snapshots and versioned entries in account-scoped browser storage. Deterministic portion and history calculations use existing normalization modules. A separately opted-in database dataset adds owner-only persistence without sending intake to Gemini. [Model and algorithms](NUTRITION_TRACKING.md)
+
+## Evidence-grounded Nutrition Coach
+
+The browser resolves the selected workspace and attachments, then runs one read-only tool against existing FoodLens engines. With explicit consent, the Worker can request a topic and detail level from Gemini. Its response cannot contain product facts, links or action instructions. Chats use an opt-in browser store scoped to the guest or signed-in workspace. [Architecture and evidence flow](AI_NUTRITION_COACH.md)
+
+## Multilingual and offline architecture
+
+The locale provider translates app-owned presentation strings and formats amounts at display time. Deterministic inputs and source evidence are language-independent. Build-generated service worker assets contain only public shell files. IndexedDB isolates draft photos and completed results by workspace and retains a bounded, separate public catalogue cache. Sync still uses the account consent and conflict controls. [Localization](MULTILINGUAL_SUPPORT.md) · [Offline architecture](OFFLINE_ARCHITECTURE.md) · [PWA](PWA.md)

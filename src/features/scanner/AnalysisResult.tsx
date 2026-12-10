@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider';
 import { DetailPanels } from '../../components/DetailPanels';
 import { useId, useState } from 'react';
 import { AlertTriangle, ChevronRight, CookingPot, FlaskConical, Info, Leaf, Megaphone, Package, Pill, Wheat, Zap } from 'lucide-react';
@@ -11,6 +12,7 @@ import { deduplicateReadings, groupNutrients, nutrientView, nutritionOptions, nu
 import type { DisplayNutrient, LabelResult, NutritionView } from '../../../shared/result-view';
 import { IngredientIntelligence } from './IngredientIntelligence';
 import { ProductSummary } from './ProductSummary';
+import type { SuccessfulScan } from '../comparison/store';
 import { ProfileLabelCheck } from '../profiles/ProfileLabelCheck';
 
 type Field = Reading['field'];
@@ -43,22 +45,23 @@ const nextStep = {
 };
 
 export function AnalysisResult({ result, photoCount }: { result: Analysis; photoCount: number }) {
+  const {t:uiText}=useLanguage();
   const [confirmed, setConfirmed] = useState<Analysis>();
 
   return (
-    <section className="panel analysis-result" aria-label="Packaged food analysis">
+    <section className="panel analysis-result" aria-label={uiText("Packaged food analysis")}>
       {result.status === 'success' ? (
         <>
-          <h2>Label analysis</h2>
+          <h2>{uiText("Label analysis")}</h2>
           <p className="muted mt-2">Read from your package photos.</p>
           {photoCount > 1 && <p className="muted mt-1">Details from matching photos are shown together. Open a reading to see its source.</p>}
-          <ResultSections result={result} order={result.summaryOrder} limited={result.issues.length > 0} />
+          <ResultSections result={result} scan={result} order={result.summaryOrder} limited={result.issues.length > 0} />
         </>
       ) : (
         <>
           <h2>{result.status === 'different_products' ? 'Scan products separately' : 'Check your photos'}</h2>
           <p className="muted mt-2">{nextStep[result.status]}</p>
-          {(result.status !== 'uncertain' || confirmed !== result) && <p className="muted mt-2">{allergenUnavailable}</p>}
+          {(result.status !== 'uncertain' || confirmed !== result) && <p className="muted mt-2">{uiText(allergenUnavailable)}</p>}
           {result.status === 'uncertain' && (confirmed === result ? (
             <>
               <p className="muted mt-2" role="status">You confirmed the photos. We’ll show the readings from each photo separately.</p>
@@ -83,7 +86,8 @@ export function AnalysisResult({ result, photoCount }: { result: Analysis; photo
   );
 }
 
-function ResultSections({ result, order, limited }: { result: LabelResult; order?: string[]; limited: boolean }) {
+function ResultSections({ result, order, limited, scan }: { result: LabelResult; order?: string[]; limited: boolean; scan?: SuccessfulScan }) {
+  const {t:uiText}=useLanguage();
   const [selectedView, setView] = useState<NutritionView>('printed');
   const [selectedCategory, setCategory] = useState<string>();
   const panelId = useId();
@@ -113,9 +117,9 @@ function ResultSections({ result, order, limited }: { result: LabelResult; order
   return (
     <>
       <ProductSummary result={result} order={order} />
-      <ProfileLabelCheck result={result} limited={limited} />
-      <section className="analysis-group" aria-label="Nutrition">
-        <h3 className="font-semibold">Nutrition details</h3>
+      <ProfileLabelCheck result={result} limited={limited} scan={scan} />
+      <section className="analysis-group" aria-label={uiText("Nutrition")}>
+        <h3 className="font-semibold">{uiText("Nutrition details")}</h3>
         {!result.nutrients.some(({ value }) => value !== null) && !result.nutrientConflicts.length && (
           <p className="muted mt-2">We couldn’t read the nutrition amounts. Try a clear, close-up photo of the whole nutrition label, including the headings.</p>
         )}
@@ -125,7 +129,7 @@ function ResultSections({ result, order, limited }: { result: LabelResult; order
               <legend className="sr-only">Nutrition amount basis</legend>
               {options.map((option) => (
                 <button key={option} type="button" className="button secondary" aria-pressed={view === option} onClick={() => setView(option)}>
-                  {nutritionViews[option]}
+                  {uiText(nutritionViews[option])}
                 </button>
               ))}
             </fieldset>
@@ -142,12 +146,12 @@ function ResultSections({ result, order, limited }: { result: LabelResult; order
           </div>
         )}
         {choice && <DetailPanels selection={`${choice.id}:${view}`} label="Selected label details" menu={
-          <div className="detail-choices" aria-label="Nutrition and label categories">
+          <div className="detail-choices" aria-label={uiText("Nutrition and label categories")}>
             {menu.map(({ id, title, icon: Icon }) => (
               <button key={id} type="button" className="result-card nutrition-category"
                 aria-pressed={choice.id === id} aria-controls={panelId} onClick={() => setCategory(id)}>
                 <span className="summary-icon"><Icon size={18} aria-hidden="true" /></span>
-                <strong>{title}</strong>
+                <strong>{uiText(title)}</strong>
                 <ChevronRight className="result-chevron" size={18} aria-hidden="true" />
               </button>
             ))}
@@ -187,6 +191,7 @@ function visibleFields(fields: Field[], result: LabelResult) {
 }
 
 function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult }) {
+  const {t:uiText}=useLanguage();
   const visible = visibleFields(fields, result);
   return (
       <dl>{visible.map((field) => {
@@ -194,10 +199,10 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
         const conflicts = result.conflicts.filter((conflict) => conflict.field === field);
         return (
           <div className="analysis-row" key={field}>
-            <dt>{fieldLabels[field]}</dt>
+            <dt>{uiText(fieldLabels[field])}</dt>
             <dd>
               {!readings.length && !conflicts.length && <p className="muted">
-                {field === 'declared_allergens' ? allergenUnavailable : 'Precautionary statements unavailable. Check the original package.'}
+                {uiText(field === 'declared_allergens' ? allergenUnavailable : 'Precautionary statements unavailable. Check the original package.')}
               </p>}
               {['product_name', 'brand', 'variant', 'barcode', 'package_weight'].includes(field) && readings.length > 1
                 && <p className="muted">Sources differ. Check the original package.</p>}
@@ -224,6 +229,7 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
 const calculatedQuantity = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
 
 function NutrientReading({ entry }: { entry: DisplayNutrient }) {
+  const {t:uiText}=useLanguage();
   const { rda } = entry;
   const knowledge = nutrientKnowledge(entry.id);
   return (
@@ -240,7 +246,7 @@ function NutrientReading({ entry }: { entry: DisplayNutrient }) {
         {rda && <p className="muted">{rda.printedValue}{rda.printedValue.includes('%') ? '' : '%'} · {rda.heading}</p>}
         <Evidence sources={entry.sources} />
         <details className="muted nutrient-info">
-          <summary><Info size={14} aria-hidden="true" /> About this nutrient</summary>
+          <summary><Info size={14} aria-hidden="true" /> {uiText("About this nutrient")}</summary>
           {knowledge ? (
             <p>{knowledge.role} <a href={knowledge.source} target="_blank" rel="noreferrer">Nutrition reference</a></p>
           ) : <p>We don’t have a reference that explains this nutrient. You can still see the amount printed on the package.</p>}
