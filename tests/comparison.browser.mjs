@@ -70,6 +70,17 @@ try {
   await editor.getByLabel('Choose images').setInputFiles(picture);
   await editor.getByRole('heading',{name:'Selected photos (2)'}).waitFor();
   await editor.getByRole('button',{name:'Analyze Product'}).click();
+  await page.evaluate(()=>{
+    window.comparisonSetItem=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value) {
+      if (key==='foodlens.comparison.v1') throw new DOMException('Quota fixture','QuotaExceededError');
+      return window.comparisonSetItem.call(this,key,value);
+    };
+  });
+  await editor.getByRole('button',{name:'Add to comparison'}).click();
+  await editor.getByRole('alert').filter({hasText:/could not save this product/i}).waitFor();
+  assert.equal(await saved.getByRole('heading',{name:'Second biscuit'}).count(),0);
+  await page.evaluate(()=>{Storage.prototype.setItem=window.comparisonSetItem;});
   await editor.getByRole('button',{name:'Add to comparison'}).click();
   await saved.getByRole('heading',{name:'Second biscuit'}).waitFor();
   await page.getByRole('heading',{name:'Better match: Second biscuit'}).waitFor();

@@ -6,7 +6,7 @@ A grocery shopper needs a combination that fits the budget and preserves the sho
 
 Add products from the Food Scanner, Product Comparison, Healthier Alternatives, or a new scan on the basket page. The **Save scan for later** action and locally saved comparison and basket records form the searchable product list. The app reuses the scanner and the Open Food Facts Worker route from Phase 6B. An optional lookup sends only the catalogue category needed for discovery. Local and external records retain their existing source attribution. An India catalogue tag does not establish store inventory.
 
-The browser keeps basket entries and quotes in a versioned localStorage record. It can restore the previous basket and up to four named plans, including their budget, period, and preferences. The current schema validates each product against the existing scan snapshot contract. The previous demonstration did not persist data. Changing currency clears the budget and category limits. Prices in other currencies stay labelled and are unavailable to the new budget until replaced by a quote in that currency. Saving a thumbnail is optional, and the basket stores no raw package images. Storage-limit failures leave session data available and are visible in the UI.
+The browser keeps basket entries and quotes in a versioned localStorage record. It can restore the previous basket and up to four named plans, including their budget, period, and preferences. The current schema validates each product against the existing scan snapshot contract. The previous demonstration did not persist data. Changing currency clears the budget and category limits. Prices in other currencies stay labelled and are unavailable to the new budget until replaced by a quote in that currency. Saving a thumbnail is optional, and the basket stores no raw package images. Storage-limit failures leave the last persisted basket visible and allow retry.
 
 The Web Worker receives only local copies of the basket inputs and minimal profile records. It builds the candidate sets and solves locally. Edits, profile changes, page exit, and cancellation terminate outdated jobs. The scanner, Match Score, claims, and yellow warning section remain independent. Marketing claim assessments are shown for saved local scans and contribute no optimization score.
 
@@ -35,7 +35,7 @@ The objective sums per-line nutrition quality, subtracts normalized spending, an
 | Nutrition | 0.90 | 0.10 | 0.01 | 0.01 |
 | Savings | 0.20 | 1 per minor unit | 0.025 | 0.02 |
 
-Savings also rejects substitutions with negative weighted quality or a comparable criterion that deteriorates by over 10% on the normalized scale. One minor unit outweighs the whole range of the tie-breakers, making cost the first priority. A brand preference is soft. No weights override a budget or safety constraint.
+Savings requires the same supported nutritional improvement as other modes. Cheaper nutrition-equivalent products can fall outside the eligible set. Savings also rejects substitutions with negative weighted quality or a comparable criterion that deteriorates by over 10% on the normalized scale. One minor unit outweighs the whole range of the tie-breakers, making cost the first priority. A brand preference is soft. No weights override a budget or safety constraint.
 
 ## Search and performance
 

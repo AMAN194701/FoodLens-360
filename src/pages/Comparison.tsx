@@ -54,7 +54,7 @@ export function Comparison() {
         </div>
       </div>
       <p className="muted mt-2">{products.length} of {maxProducts} products saved in this browser. Use the front of each pack as its first photo. You can also add a result from the <Link to="/scanner" className="text-link">{uiText("Food Scanner")}</Link>.</p>
-      {storageUnavailable && <p role="status">Browser storage is unavailable. This comparison may be lost after a reload.</p>}
+      {storageUnavailable && <p role="status">{uiText("Browser storage is unavailable. The last saved comparison is still shown when available.")}</p>}
     </Panel>
     {editor && <section className="comparison-panel" aria-label="Scan a product for comparison">
       <div className="comparison-toolbar mb-3"><h2>{editor.replace ? 'Scan a replacement' : 'Scan a product'}</h2>
@@ -83,9 +83,8 @@ export function Comparison() {
           </div>
           <HistoryAction product={product} />
           <Price product={product} editing={editingPrice === id} edit={() => setEditingPrice(id)} onSave={(purchase) => {
-            change({ type:'price',id,purchase });
-            setEditingPrice(undefined);
-          }} />
+            if (change({ type:'price',id,purchase })) setEditingPrice(undefined);
+          }} onCancel={() => setEditingPrice(undefined)} />
         </Panel>;
       })}
     </section>}
@@ -97,7 +96,7 @@ export function Comparison() {
   </>;
 }
 
-function Price({product,editing,edit,onSave}: {product:ComparisonProduct;editing:boolean;edit:()=>void;onSave:(purchase?:Purchase)=>void}) {
+function Price({product,editing,edit,onSave,onCancel}: {product:ComparisonProduct;editing:boolean;edit:()=>void;onSave:(purchase?:Purchase)=>void;onCancel:()=>void}) {
   const {t:uiText}=useLanguage();
   const {printed,purchase,price,pack} = comparisonPrice(product);
   return <div className="comparison-price">
@@ -113,12 +112,12 @@ function Price({product,editing,edit,onSave}: {product:ComparisonProduct;editing
     {(price || pack) && <details className="analysis-reading"><summary>Price and quantity evidence</summary>
       {[price,pack].flatMap((reading) => reading?.sources ?? []).map(({photo,evidence},index) => <p className="muted" key={index}>{!product.source && `Photo ${photo} · `}{evidence}</p>)}
     </details>}
-    {editing ? <PriceForm purchase={product.purchase} onSave={onSave} /> :
+    {editing ? <PriceForm purchase={product.purchase} onSave={onSave} onCancel={onCancel} /> :
       <button className="text-link mt-2" type="button" onClick={edit}>{purchase ? 'Edit purchase price' : 'Enter purchase price'}</button>}
   </div>;
 }
 
-function PriceForm({purchase,onSave}: {purchase?:Purchase;onSave:(purchase?:Purchase)=>void}) {
+function PriceForm({purchase,onSave,onCancel}: {purchase?:Purchase;onSave:(purchase?:Purchase)=>void;onCancel:()=>void}) {
   const {t:uiText}=useLanguage();
   const [value,setValue] = useState(purchase ? String(purchase.amount) : '');
   const [currency,setCurrency] = useState<Currency>(purchase?.currency ?? 'INR');
@@ -134,7 +133,7 @@ function PriceForm({purchase,onSave}: {purchase?:Purchase;onSave:(purchase?:Purc
     </Select></label>
     <div className="flex flex-wrap gap-2">
       <button type="submit" className="button secondary">Save price</button>
-      <button type="button" className="button secondary" onClick={() => onSave(purchase)}>{uiText("Cancel")}</button>
+      <button type="button" className="button secondary" onClick={onCancel}>{uiText("Cancel")}</button>
       {purchase && <button type="button" className="button secondary" onClick={() => onSave(undefined)}>Remove price</button>}
     </div>
   </form>;

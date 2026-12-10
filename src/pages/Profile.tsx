@@ -29,12 +29,12 @@ export function Profile() {
         {store.profiles.length > 0 && <ProfileSelector />}
         <p className="muted household-privacy"><Lock size={16} aria-hidden="true" /> Pictures stay on this device. Profile details stay local unless you choose to sync them in Account Settings.</p>
       </div>
-      {storageUnavailable && <p className="muted mt-2" role="alert">Browser storage is unavailable. Changes may be lost on reload.</p>}
+      {storageUnavailable && <p className="muted mt-2" role="alert">{uiText("Browser storage is unavailable. The last saved profiles are still shown when available.")}</p>}
       {!store.profiles.length && !editor && <Panel className="household-empty"><IconTile icon={Users} /><p>Add a profile to personalize your label checks.</p></Panel>}
       <p className="muted" role="status">{message}</p>
       {editor && (editor.mode === 'create' || selected) && (
         <ProfileEditor key={selected?.id ?? 'create'} profile={selected} onCancel={() => setEditor(undefined)}
-          onSaved={() => { setEditor(undefined); setMessage(selected ? 'Changes saved.' : 'Profile added.'); }} />
+          onSaved={() => { setEditor(undefined); setMessage(selected ? 'Changes saved on this device.' : 'Profile added.'); }} />
       )}
       {store.profiles.length > 0 && (
         <div className="profile-card-list" aria-label={uiText("Saved profiles")}>
@@ -59,7 +59,7 @@ export function Profile() {
                 }}>Edit Profile</button>
                 <button type="button" className="button secondary" aria-label={`Delete Profile: ${profile.name}`} onClick={() => {
                   if (!window.confirm(`Delete ${profile.name} from this browser?`)) return;
-                  remove(profile.id);
+                  if (!remove(profile.id)) return;
                   if (editor?.mode === 'edit' && editor.id === profile.id) setEditor(undefined);
                   setMessage('Profile deleted.');
                 }}>Delete Profile</button>
@@ -96,7 +96,7 @@ function ProfileEditor({ profile, onSaved, onCancel }: {
       setError('');
       onSaved();
     } else {
-      setError('This profile could not be saved. Close this form and try again.');
+      setError('This profile could not be saved. Check browser storage and available profile slots, then try again.');
     }
   }
 
@@ -158,7 +158,7 @@ function ProfileEditor({ profile, onSaved, onCancel }: {
             placeholder="For example, prefer whole grains"
             onChange={(event) => setDraft({ ...draft, custom: event.target.value })} />
         </label>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{uiText(error)}</p>}
         <div className="flex flex-wrap gap-3">
           <button type="submit" className="button primary" disabled={preparing}>{profile ? 'Save Changes' : 'Save Profile'}</button>
           <button type="button" className="button secondary" onClick={onCancel}>{uiText("Cancel")}</button>

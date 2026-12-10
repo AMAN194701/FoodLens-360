@@ -6,7 +6,7 @@ import {useProfiles} from '../features/profiles/ProfileProvider';
 import {useDiary} from '../features/nutrition/DiaryProvider';
 import {productIdentity} from '../features/comparison/compare';
 import {Alternatives} from '../features/alternatives/Alternatives';
-import {aggregate,datesInRange,metricKey,nutrientContribution,shiftDay,targetInsight,trends} from '../features/nutrition/analytics';
+import {aggregate,datesInRange,historyDayLimit,inclusiveDays,metricKey,nutrientContribution,shiftDay,targetInsight,trends} from '../features/nutrition/analytics';
 import type {NutrientTotal} from '../features/nutrition/analytics';
 import {calendarDate,localDay,meals,noProfile,profileEntries} from '../features/nutrition/store';
 import type {Diary,DiaryEntry,Target} from '../features/nutrition/store';
@@ -69,7 +69,7 @@ export function Nutrition() {
       </Select></label>
       <button type="button" className="button primary" disabled={slots.includes(profile)} onClick={()=>setAdding(!adding)}>{uiText("Add Food")}</button>
     </div>
-    {unavailable&&<p role="alert">Browser storage is unavailable or full. New changes may be lost after reload.</p>}
+    {unavailable&&<p role="alert">{uiText("Browser storage is unavailable or full. The last saved diary is still shown when available.")}</p>}
     {slots.includes(profile)&&<p className="muted mt-2">These entries belong to a deleted or unavailable profile. They stay separate from current household members.</p>}
     {adding&&!slots.includes(profile)&&<FoodPicker key={profile} profile={profile} close={()=>setAdding(false)}/>}
     <div className="flex flex-wrap gap-2 mt-3" aria-label="Nutrition dashboard views">
@@ -147,7 +147,7 @@ export function Nutrition() {
               {entry.notes&&<p>{entry.notes}</p>}</div>
               <div className="flex flex-wrap gap-2"><button className="button secondary" type="button" onClick={()=>edit(entry)}>{uiText("Edit")}</button>
                 <button className="button secondary" type="button" onClick={()=>edit(entry,true)}>{uiText("Duplicate")}</button>
-                {confirm===entry.id?<><button className="button secondary" type="button" onClick={()=>{remove(entry.id);setConfirm('');}}>{uiText("Confirm delete")}</button>
+                {confirm===entry.id?<><button className="button secondary" type="button" onClick={()=>{if (remove(entry.id)) setConfirm('');}}>{uiText("Confirm delete")}</button>
                   <button className="text-link" type="button" onClick={()=>setConfirm('')}>{uiText("Cancel")}</button></>:
                   <button className="text-link" type="button" onClick={()=>setConfirm(entry.id)}>{uiText("Delete")}</button>}</div>
             </li>)}</ul>
@@ -200,8 +200,8 @@ function Targets({profile,choices,targets}:{profile:string;choices:{id:string;na
       const lo=low.trim()?Number(low):undefined;
       const hi=high.trim()?Number(high):undefined;
       if ((kind!=='max'&&lo===undefined)||(kind!=='min'&&hi===undefined)||(kind==='range'&&lo!>hi!)) {setMessage('Enter a valid target or range.');return;}
-      target(profile,{id:option.id,unit:option.unit,kind,...(kind!=='max'&&{low:lo}),...(kind!=='min'&&{high:hi})});
-      setMessage('Daily target saved.');
+      const outcome=target(profile,{id:option.id,unit:option.unit,kind,...(kind!=='max'&&{low:lo}),...(kind!=='min'&&{high:hi})});
+      setMessage(outcome==='saved'?'Daily target saved.':outcome==='unavailable'?'Could not save the target on this device. Try again when storage is available.':'Check the target value and available target slots.');
     }}>
       <div className="basket-fields">
         <label className="field-label">Target nutrient<Select value={chosen} onChange={(event)=>setChosen(event.target.value)}>
@@ -212,7 +212,7 @@ function Targets({profile,choices,targets}:{profile:string;choices:{id:string;na
         {kind!=='min'&&<label className="field-label">{uiText("Maximum amount")}<input className="field" type="number" min="0" max="1000000000" step="any" value={high} required onChange={(event)=>setHigh(event.target.value)}/></label>}
       </div>
       <button className="button primary" type="submit">{uiText("Save daily target")}</button>
-      <p role="status">{message}</p>
+      <p role="status">{uiText(message)}</p>
     </form>
     <ul className="row-list">{targets.map((item)=><li key={metricKey(item)}><span>{options.find((option)=>metricKey(option)===metricKey(item))?.name} · {limits(item)}</span>
       <button className="text-link" type="button" onClick={()=>target(profile,item,true)}>{uiText("Remove target")}</button></li>)}</ul>
@@ -227,9 +227,10 @@ function History({diary,entries,today}:{diary:Diary;entries:DiaryEntry[];today:s
   const [metric,setMetric]=useState(metricKey(featured[0]!));
   const first=period==='custom'?start:shiftDay(today,-Number(period)+1);
   const last=period==='custom'?end:today;
-  const all=useMemo(()=>trends(diary,entries,datesInRange(first,last)),[diary,entries,first,last]);
-  const endOfRange=all.at(-1)?.day??'';
-  const within=useMemo(()=>entries.filter(({day})=>day>=first&&day<=endOfRange),[entries,first,endOfRange]);
+  const count=inclusiveDays(first,last);
+  const valid=count>0 && count<=historyDayLimit;
+  const within=useMemo(()=>valid?entries.filter(({day})=>day>=first&&day<=last):[],[entries,first,last,valid]);
+  const all=useMemo(()=>trends(diary,within,datesInRange(first,last)),[diary,within,first,last]);
   const historical=useMemo(()=>aggregate(diary,within).nutrients,[diary,within]);
   const ranked=new Map<string,{name:string;total:number}>();
   for (const {entry,value} of historical.find((row)=>metricKey(row)===metric)?.contributions??[]) {
@@ -258,10 +259,13 @@ function History({diary,entries,today}:{diary:Diary;entries:DiaryEntry[];today:s
       {period==='custom'&&<><label className="field-label">Start date<input className="field" type="date" value={start} onChange={(event)=>setStart(event.target.value)}/></label>
         <label className="field-label">End date<input className="field" type="date" value={end} onChange={(event)=>setEnd(event.target.value)}/></label></>}
     </div>
-    {!all.length?<p className="muted mt-2">Choose a valid date range.</p>:<>
+    {!valid?<p role="alert" className="muted mt-2">{uiText(count>historyDayLimit
+      ? "Choose a date range of 366 days or fewer."
+      : "Choose a valid start and end date.")}</p>:<>
+      <p className="mt-2">{uiText("Period used")} · {first} – {last}</p>
       <p className="muted mt-2">{all.filter(({count})=>count>0).length} of {all.length} days logged.
         {average!==undefined?` Average of known exact amounts: ${number(average)} ${unit} across ${exact.length} ${exact.length===1?'day':'days'}.`:' No exact daily amounts for an average.'}
-        {' '}Missing days stay blank. The view covers up to 366 days.</p>
+        {' '}Missing days stay blank.</p>
       <svg className="nutrition-chart" viewBox={`0 0 ${chartWidth} 100`} preserveAspectRatio="none" role="img" aria-label="Bars for exact recorded amounts; blank days are unknown">
         {series.map(({day,entry},index)=>entry&&entry.minimum===entry.maximum&&<rect key={day} x={index*chartWidth/series.length}
           y={Math.min(99,100-entry.minimum/max*100)} width={Math.max(0.08,chartWidth/series.length*0.8)} height={Math.max(1,entry.minimum/max*100)}><title>{day} · {amount(entry)}</title></rect>)}

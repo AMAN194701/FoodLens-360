@@ -96,7 +96,8 @@ export function upsertEntry(diary:Diary,draft:EntryDraft,product?:ComparisonProd
   return tidy({...diary,snapshots,entries:previous?diary.entries.map((item)=>item.id===entry.id?entry:item):[entry,...diary.entries]});
 }
 export function removeEntry(diary:Diary,id:string):Diary {
-  return tidy({...diary,entries:diary.entries.filter((entry)=>entry.id!==id)});
+  const entries=diary.entries.filter((entry)=>entry.id!==id);
+  return entries.length===diary.entries.length?diary:tidy({...diary,entries});
 }
 export function copyEntry(diary:Diary,entry:DiaryEntry) {
   return upsertEntry(diary,{...entry,id:crypto.randomUUID()},diary.snapshots[entry.snapshot]);
@@ -104,6 +105,7 @@ export function copyEntry(diary:Diary,entry:DiaryEntry) {
 export function saveTarget(diary:Diary,profile:string,target:Target,remove=false):Diary {
   if (!id(profile)||!validTarget(target)) return diary;
   const targets=(diary.targets[profile]??[]).filter(({id,unit})=>id!==target.id||unit!==target.unit);
-  return {...diary,targets:{...diary.targets,[profile]:remove?targets:[...targets,target].slice(0,80)}};
+  if (!remove && targets.length>=80) return diary;
+  return {...diary,targets:{...diary.targets,[profile]:remove?targets:[...targets,target]}};
 }
 export const profileEntries=(diary:Diary,profile:string)=>diary.entries.filter((entry)=>entry.profile===profile);

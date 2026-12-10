@@ -28,12 +28,15 @@ export function BasketProvider({children,owner=guest}:{children:ReactNode;owner?
   function change(action:Action) {
     const basket=changeBasket(current.current,action);
     if (basket===current.current) return false;
-    current.current=basket;
     try {
       localStorage.setItem(key,JSON.stringify(basket));
+      current.current=basket;
       setState({basket,unavailable:false});
-    } catch { setState({basket,unavailable:true}); }
-    return true;
+      return true;
+    } catch {
+      setState((previous)=>({...previous,unavailable:true}));
+      return false;
+    }
   }
   return <BasketContext.Provider value={{...state,change}}>{children}</BasketContext.Provider>;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useLanguage } from '../i18n/LanguageProvider';
 import { Scale } from 'lucide-react';
 import { resizeProfilePicture } from '../profiles/profile-picture';
 import { useComparison } from './ComparisonProvider';
@@ -9,6 +10,7 @@ import type { ComparisonProduct, SuccessfulScan } from './store';
 export function SaveForComparison({ scan, files, photoCount=files.length, replace, onSaved }: {
   scan: SuccessfulScan; files: File[]; photoCount?: number; replace?: string; onSaved?: () => void;
 }) {
+  const {t}=useLanguage();
   const [id] = useState(() => globalThis.crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint32Array(4))].join('-'));
   const active = useRef(true);
   useEffect(() => {
@@ -31,7 +33,7 @@ export function SaveForComparison({ scan, files, photoCount=files.length, replac
     }
     if (!active.current) return;
     if (change({ type: 'save', product: snapshot, replace })) onSaved?.();
-    else setError('Could not save this product. Check available comparison slots.');
+    else setError('Could not save this product. Check browser storage and available comparison slots, then try again.');
     setPending(false);
   }
 
@@ -42,6 +44,6 @@ export function SaveForComparison({ scan, files, photoCount=files.length, replac
     </button>}
     {!onSaved && <Link to="/comparison" className="text-link">View comparison</Link>}
     {full && !added && <p className="muted">Comparison is full. Remove a product to add another.</p>}
-    {error && <p role="alert">{error}</p>}
+    {error && <p role="alert">{t(error)}</p>}
   </div>;
 }

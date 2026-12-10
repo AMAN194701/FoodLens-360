@@ -7,13 +7,18 @@ export type Contribution={entry:DiaryEntry;value:PortionAmount};
 export type NutrientTotal={id:string;name:string;category:PortionAmount['category'];unit:string;minimum:number;maximum:number;openMin:boolean;openMax:boolean;
   covered:number;total:number;contributions:Contribution[]};
 export const metricKey=(metric:{id:string;unit:string})=>`${metric.id}:${metric.unit}`;
-export function datesInRange(start:string,end:string,max=366) {
-  if (!calendarDate(start)||!calendarDate(end)||start>end) return [];
-  const a=Date.parse(start), b=Date.parse(end);
-  return Array.from({length:Math.min(max,(b-a)/86400000+1)},(_,index)=>new Date(a+86400000*index).toISOString().slice(0,10));
+const dayMs = 86_400_000;
+export const historyDayLimit = 366;
+export function inclusiveDays(start: string, end: string) {
+  return calendarDate(start) && calendarDate(end) && start <= end
+    ? (Date.parse(end) - Date.parse(start)) / dayMs + 1 : 0;
 }
-export function shiftDay(day:string,delta:number) {
-  return new Date(Date.parse(day)+delta*86400000).toISOString().slice(0,10);
+export function datesInRange(start: string, end: string) {
+  const count = inclusiveDays(start, end);
+  return count > historyDayLimit ? [] : Array.from({length: count}, (_, index) => shiftDay(start, index));
+}
+export function shiftDay(day: string, delta: number) {
+  return new Date(Date.parse(day) + delta * dayMs).toISOString().slice(0,10);
 }
 export function aggregate(diary:Diary,entries:DiaryEntry[],cache=new Map<string,PortionAmount[]>(), labels:LabelCache=new WeakMap()) {
   const nutrients=new Map<string,NutrientTotal>();
@@ -60,13 +65,13 @@ export function nutrientContribution(row:NutrientTotal) {
   return row.contributions.map((item)=>({...item,percent:exact&&item.value.operator==='='?100*item.value.amount/row.maximum:undefined}))
     .sort((a,b)=>Number(b.value.operator==='=')-Number(a.value.operator==='=')||b.value.amount-a.value.amount);
 }
-export function targetInsight(row:Pick<NutrientTotal,'minimum'|'maximum'|'covered'|'total'>&{openMin?:boolean},target:Target) {
+export function targetInsight(row:Pick<NutrientTotal,'minimum'|'maximum'|'covered'|'total'>&{openMin?:boolean;openMax?:boolean},target:Target) {
   if ((target.kind==='max'||target.kind==='range')&&target.high!==undefined
     && (row.minimum>target.high||(row.openMin&&row.minimum===target.high))) return 'limit exceeded in the log';
   if (row.covered<row.total) return 'incomplete record';
   if (target.kind==='max'&&target.high!==undefined&&row.maximum<=target.high) return 'within the limit in the log';
   if (target.kind==='min'&&target.low!==undefined&&row.minimum>=target.low) return 'target reached in the log';
   if (target.kind==='range'&&target.low!==undefined&&target.high!==undefined&&row.minimum>=target.low&&row.maximum<=target.high) return 'in the preferred range in the log';
-  if (target.kind!=='max'&&target.low!==undefined&&row.maximum<target.low) return 'recorded amount below target';
+  if (target.kind!=='max'&&target.low!==undefined&&(row.maximum<target.low||(row.openMax&&row.maximum===target.low))) return 'recorded amount below target';
   return 'recorded range overlaps a threshold';
 }

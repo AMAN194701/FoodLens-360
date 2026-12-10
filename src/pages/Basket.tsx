@@ -129,12 +129,12 @@ export function Basket() {
         <button className="button primary" type="button" onClick={()=>setAdding(adding?undefined:'saved')} disabled={basket.items.length>=maxLines}>
           <Plus size={18} aria-hidden="true"/> Add Product</button>
         {basket.items.length>0 && !clear && <button className="button secondary" type="button" onClick={()=>setClear(true)}>Clear basket</button>}
-        {basket.undo && <button className="button secondary" type="button" onClick={()=>{change({type:'restore'});setSolverMessage('Original basket restored.');}}>Restore Original Basket</button>}
+        {basket.undo && <button className="button secondary" type="button" onClick={()=>{if (change({type:'restore'})) setSolverMessage('Original basket restored.');}}>Restore Original Basket</button>}
       </div>
-      <p className="muted">{unavailable?'Browser storage is unavailable. Changes will last for this session.':'Basket and prices saved in this browser'}</p>
+      <p className="muted" role={unavailable?'alert':undefined}>{uiText(unavailable?'Browser storage is unavailable. The last saved basket is still shown when available.':'Basket and prices saved in this browser')}</p>
     </div>
     {clear && <div className="comparison-toolbar mt-2"><p>Clear this shopping list? Saved products stay available.</p><div className="flex gap-2">
-      <button className="button secondary" type="button" onClick={()=>{change({type:'clear'});setClear(false);inspect('');}}>Confirm clear</button>
+      <button className="button secondary" type="button" onClick={()=>{if (change({type:'clear'})) {setClear(false);inspect('');}}}>Confirm clear</button>
       <button className="button secondary" type="button" onClick={()=>setClear(false)}>{uiText("Cancel")}</button>
     </div></div>}
     <details className="comparison-original"><summary>Save or restore a named basket</summary>
@@ -147,7 +147,7 @@ export function Basket() {
       </form>
       {!!basket.savedPlans?.length && <ul className="row-list mt-2">{basket.savedPlans.map(({title,plan})=><li key={title}>
         <span>{title} · {plan.items.length} products</span><div className="flex flex-wrap gap-2">
-          <button className="button secondary" type="button" onClick={()=>{change({type:'load-plan',title});inspect('');setRestoreVersion((number)=>number+1);setSolverMessage(`Restored ${title}.`);}}>Restore {title}</button>
+          <button className="button secondary" type="button" onClick={()=>{if (change({type:'load-plan',title})) {inspect('');setRestoreVersion((number)=>number+1);setSolverMessage(`Restored ${title}.`);}}}>Restore {title}</button>
           <button className="text-link" type="button" onClick={()=>change({type:'delete-plan',title})}>Remove saved {title}</button>
         </div>
       </li>)}</ul>}
@@ -241,7 +241,8 @@ export function Basket() {
           change({type:'settings',patch:{priority,...(priority==='savings'?{mode:'savings' as const}:{})}});
         }}>{Object.entries(priorities).map(([key,label])=><option value={key} key={key}>{label}</option>)}</Select></label>
       </div>
-      <p className="muted mt-2">Uses eligible saved products and any catalogue alternatives you retrieved. Prices come from your entries. Changing an input cancels the current run.</p>
+      <p className="muted mt-2">Uses eligible saved products and retrieved catalogue alternatives. Prices come from your entries. Changing an input cancels the current run.</p>
+      <p className="muted mt-2">{uiText("Savings mode also requires a supported nutrition improvement. A cheaper product with equivalent nutrition may be excluded.")}</p>
       <div className="flex flex-wrap gap-2 mt-3">
         <button className="button primary" type="button" disabled={working||!basket.items.length} onClick={optimize}>{uiText("Optimize Basket")}</button>
         {working && <button className="button secondary" type="button" onClick={()=>{job.current?.terminate();job.current=undefined;setWorking(false);setSolverMessage('Optimization cancelled.');}}>Cancel optimization</button>}
@@ -249,7 +250,7 @@ export function Basket() {
       <p role="status" className="muted mt-2">{working?'Finding a feasible combination…':solverMessage}</p>
     </Panel>
     {solution && <BasketProposal solution={solution} basket={basket} lines={proposal} apply={()=>{
-      change({type:'apply',items:proposal});setSolverMessage('Applied the proposed basket. You can restore the original.');
+      if (change({type:'apply',items:proposal})) setSolverMessage('Applied the proposed basket. You can restore the original.');
     }}/>}
     {solution && solution.status !== 'infeasible' && <AskCoach attachment={{
       proposal: { original: basket, lines: proposal, status: solution.status, reasons: solution.selected.filter(({substitution})=>substitution).map(({reason})=>reason) },

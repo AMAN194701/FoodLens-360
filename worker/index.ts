@@ -38,11 +38,15 @@ async function readImages(request: Request) {
   }
 
   const reader = request.body.getReader();
+  const abortRead = () => { void reader.cancel().catch(() => {}); };
+  request.signal.addEventListener('abort', abortRead, {once:true});
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let size = 0;
   try {
+    request.signal.throwIfAborted();
     while (true) {
       const { done, value } = await reader.read();
+      request.signal.throwIfAborted();
       if (done) break;
       size += value.byteLength;
       if (size > maxBodyBytes) {
@@ -52,6 +56,7 @@ async function readImages(request: Request) {
       chunks.push(new Uint8Array(value));
     }
   } finally {
+    request.signal.removeEventListener('abort', abortRead);
     reader.releaseLock();
   }
 
@@ -102,25 +107,31 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
   const key = env.GEMINI_API_KEY?.trim();
   if (!key) return json({ code: 'gemini_missing_key', error: 'The analysis service is missing its Gemini API key. Check the Worker configuration.' }, 503);
 
+  const retryAfter=admit?.((request.headers.get('CF-Connecting-IP')??'shared').slice(0,64))??0;
+  if (retryAfter) return json({code:'analysis_rate_limited',error:'The scanner is busy. Try again shortly.',retryAfter},429,
+    {'Retry-After':String(retryAfter)});
+
+  const cancelled = () => json({code:'analysis_cancelled',error:'Analysis cancelled.'},499);
+  if (request.signal.aborted) return cancelled();
   let images;
   try {
     images = await readImages(request);
   } catch (error) {
+    if (request.signal.aborted) return cancelled();
     return error instanceof RequestError
       ? json({ error: error.message }, error.status)
       : json({ error: 'The photos could not be read. Choose them again and retry.' }, 400);
   }
 
-  const retryAfter=admit?.((request.headers.get('CF-Connecting-IP')??'shared').slice(0,64))??0;
-  if (retryAfter) return json({code:'analysis_rate_limited',error:'The scanner is busy. Try again shortly.',retryAfter},429,
-    {'Retry-After':String(retryAfter)});
-
   try {
-    const result = await analyzeImages(images, key, send);
+    const result = await analyzeImages(images, key, send, request.signal);
+    if (request.signal.aborted) return cancelled();
     if (result.status !== 'success') return json(result);
-    const summaryOrder = await prioritizeSummary(result, key, send);
+    const summaryOrder = await prioritizeSummary(result, key, send, request.signal);
+    if (request.signal.aborted) return cancelled();
     return json(summaryOrder.length ? { ...result, summaryOrder } : result);
   } catch (error) {
+    if (request.signal.aborted) return cancelled();
     const reference = crypto.randomUUID();
     if (error instanceof GeminiError) {
       console.warn('Gemini analysis failed', {

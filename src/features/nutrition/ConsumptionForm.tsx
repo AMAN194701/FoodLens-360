@@ -12,7 +12,7 @@ import {calendarDate,meals,noProfile} from './store';
 import type {EntryDraft,Meal} from './store';
 
 export function ConsumptionForm({product,draft:initial,editing,save,cancel}:{
-  product:ComparisonProduct;draft:EntryDraft;editing:boolean;save:(draft:EntryDraft)=>boolean;cancel:()=>void;
+  product:ComparisonProduct;draft:EntryDraft;editing:boolean;save:(draft:EntryDraft)=>'saved'|'invalid'|'unavailable';cancel:()=>void;
 }) {
   const {t:uiText}=useLanguage();
   const dialog=useRef<HTMLDialogElement>(null);
@@ -39,7 +39,9 @@ export function ConsumptionForm({product,draft:initial,editing,save,cancel}:{
     <form className="account-form mt-3" onSubmit={(event)=>{
       event.preventDefault();
       const valid=quantity.trim()&&Number(quantity)>0&&Number(quantity)<=1e6&&calendarDate(draft.day)&&draft.time;
-      if (!valid||!save({...draft,portion:{...draft.portion,quantity:Number(quantity)}})) setError('Enter a valid portion and date. If your diary is full, remove an old entry.');
+      const outcome=valid ? save({...draft,portion:{...draft.portion,quantity:Number(quantity)}}) : 'invalid';
+      if (outcome==='unavailable') setError('Could not save consumption on this device. Browser storage is unavailable or full. Your changes are still here. Try again when storage is available.');
+      if (outcome==='invalid') setError('Check the portion and date. If the diary is full, remove an entry before trying again.');
     }}>
       <div className="basket-fields">
         <label className="field-label">{uiText("Quantity consumed")}<input className="field" type="number" required min="0.000001" max="1000000" step="any" value={quantity}
@@ -64,7 +66,7 @@ export function ConsumptionForm({product,draft:initial,editing,save,cancel}:{
       </section>
       {profile?.allergies.length ? <PersonalAllergenAlerts result={matchProfileAllergens(profile.allergies,product.result.readings)}
         allergies={profile.allergies} limited={!!product.source||product.result.issues.length>0} catalogue={!!product.source}/>:null}
-      {error&&<p role="alert">{error}</p>}
+      {error&&<p role="alert">{uiText(error)}</p>}
       <div className="flex flex-wrap gap-2">
         <button className="button primary" type="submit">{uiText("Save Consumption")}</button>
         <button className="button secondary" type="button" onClick={cancel}>{uiText("Cancel")}</button>

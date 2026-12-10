@@ -191,7 +191,7 @@ export function Coach() {
             if (!event.target.checked) stop();
             setConsent(event.target.checked);
           }}/> {uiText("Send my typed questions to Gemini for interpretation")}</label>
-          <p className="muted mt-1 text-sm">Sends your question and available topic names. Keep personal details out of sent questions. Profiles, allergies, diary records and attachments are processed locally.</p>
+          <p className="muted mt-1 text-sm">Sends your question and available topic names. Keep personal, confidential, and sensitive information out of sent questions. Google may use free-tier submissions to improve its products. Profiles, allergies, diary records and attachments are processed locally.</p>
           <label className="flex items-start gap-2 mt-3"><input className="mt-1" type="checkbox" checked={history.enabled} disabled={busy} onChange={(event)=>{
             if (event.target.checked) persist({version:1,enabled:true,conversations:[]});
             else if (history.conversations.length) setConfirmation('disable');

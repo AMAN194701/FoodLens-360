@@ -140,3 +140,21 @@ ok(await b.auth.signOut({scope:'local'}));
 assert.ok((await b.auth.signInWithPassword({email:emailB,password})).error);
 assert.equal(ok(await b.auth.signInWithPassword({email:emailB,password:fresh})).user.id,ownerB);
 console.log('Local Supabase passed PKCE email confirmation, reset, logout/session restoration, dataset CRUD, idempotence, stale writes, anonymous and two-account isolation, deletion request authorization, and Phase 10 nutrition snapshot, profile and target isolation.');
+
+// Exercise the operator's cloud deletion in this disposable local stack.
+const adminKey=config.SERVICE_ROLE_KEY??config.SECRET_KEY;
+assert.ok(adminKey,'The disposable local stack must expose its administrative test key');
+const admin=createClient(url,adminKey,{auth:{persistSession:false,autoRefreshToken:false}});
+assert.equal(ok(await save(a,ownerA,'nutrition',3,diary)).revision,4);
+assert.equal(ok(await admin.from('account_settings').select('deletion_requested_at').eq('owner',ownerA))[0].deletion_requested_at,requested);
+ok(await admin.auth.admin.deleteUser(ownerA));
+for (const table of ['account_settings','household_profiles','saved_product_analyses','scan_history','saved_comparisons',
+  'saved_grocery_baskets','grocery_basket_items','user_preferences','sync_metadata','nutrition_profile_slots',
+  'nutrition_snapshots','nutrition_consumption','nutrition_targets']) {
+  assert.deepEqual(ok(await admin.from(table).select('owner').eq('owner',ownerA)),[],table);
+}
+assert.ok((await a.auth.signInWithPassword({email:emailA,password})).error);
+assert.equal(ok(await b.auth.getUser()).user.id,ownerB);
+assert.equal(ok(await read(b,ownerB,'profiles')).data.profiles[0].name,'Fixture B');
+ok(await admin.auth.admin.deleteUser(ownerB));
+console.log('Local operator deletion removed Auth and owned cloud rows, and preserved the second account.');

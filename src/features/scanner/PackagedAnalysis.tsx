@@ -90,7 +90,7 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
 
   return (
     <div className="analysis-controls">
-      <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> When you choose Analyze Product, your selected photos are sent to Google Gemini. Gemini may also prioritize short label highlights. Health profiles are excluded. Google may use free-tier submissions to improve its products. Keep personal details out of photos.</p>
+      <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> When you choose Analyze Product, your selected photos are sent to Google Gemini. Gemini may also prioritize short label highlights. Health profiles are excluded. Google may use free-tier submissions to improve its products. Use package-only photos without personal, confidential, or sensitive information.</p>
       <p className="muted mt-2">Use up to {maxPhotos} sharp photos of one product. Include the front and readable nutrition and ingredient labels, with overlapping package details if possible.</p>
       {showProfile && <div className="mt-4">
         <ProfileSelector manageLink />

@@ -34,7 +34,7 @@ The existing REST integration uses `generateContent` with a two-field structured
 | Intake, trends, contributors, targets | The explicitly selected household profile and date. Existing analytics retain bounds, coverage and absent diary days. |
 | Nutrition education | Reviewed nutrient or ingredient library. Missing references cause the coach to abstain. |
 
-The context selector defines which records can be read. The current scan and solver proposal can be attached using their source-screen buttons. These handoffs use browser memory and expire on refresh. Follow-ups can reuse the previous topic locally. If a relevant product, profile or date is missing, the coach requests clarification. Per-answer limits bound displayed evidence. Built-in links go to fixed routes. Clicking a route leaves any saving, price changes, external lookup and optimization approval to the source screen.
+The context selector defines which records can be read. The current scan and solver proposal can be attached using their source-screen buttons. These handoffs use browser memory and expire on refresh. Follow-ups can reuse the previous topic locally and replace the requested nutrient. Specific amount questions return only matching readings and identify missing or conflicting label evidence. Explicit zero remains a reading. Ambiguous requests ask for the nutrient name. If a relevant product, profile or date is missing, the coach requests clarification. Per-answer limits bound displayed evidence. Built-in links go to fixed routes. Clicking a route leaves any saving, price changes, external lookup and optimization approval to the source screen.
 
 ## Privacy and security
 
@@ -62,7 +62,7 @@ Regression tests also exercise invalid request fields, unapproved tool choices, 
 
 ## Remaining limits and next steps
 
-- Local phrasing, date interpretation and nutrient aliases cover the tested English scenarios. Specific dates can be selected directly. More varied natural-language questions may need clarification or optional Gemini interpretation.
+- Local phrasing, date interpretation and nutrient aliases cover tested English, Hindi and Gujarati questions. Specific dates can be selected directly. More varied natural-language questions may need clarification or optional Gemini interpretation.
 - Historical trends summarize the supported recorded period. The dashboard is the place to inspect full charts, entries and targets. Conversation history saves readable text without interactive citations or records.
 - The coach offers reviewed education where the local library has coverage. It does not search the web or infer missing nutrient amounts, prices or product availability.
 - Test a held-out set with successful live Gemini responses before the expo. Measure routing errors, refusals, provider latency and quotas separately from local computation. Review safety phrasing and validate real-label examples with a reviewer.

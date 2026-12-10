@@ -1,3 +1,4 @@
+import { declarationHeading, ingredientHeading, isPrecautionaryLabel, labelWord } from './allergen-language.ts';
 import { barcodeDigits, isBarcode, matchProducts } from './product-match.ts';
 import type { PhotoIdentity } from './product-match.ts';
 import { asRecord, containsToken, normalized, readText } from './label-text.ts';
@@ -39,6 +40,7 @@ export type Reading = {
   basis: string;
   evidence: string;
   photo: number;
+  allergenContext?: 'unassessed';
   claimContext?: { qualifiers: string[]; uncertain: boolean };
 };
 
@@ -61,10 +63,14 @@ function isField(value: unknown): value is Field {
 function ingredientReading(raw: unknown, photo: number) {
   const block = readText(raw, 3500);
   if (!block) return;
-  const evidence = block.split(/\n\s*(?=(?:contains\b(?!\s+permitted)|may contain\b|allergen(?:s| information)?\b|nutrition(?:al)?\b|storage\b))/i)[0];
-  const match = /^ingredients?(?:\s*[:–-]\s*|\s+)([\s\S]+)$/i.exec(evidence ?? '');
-  if (!match) return;
-  return parseReading({ field: 'ingredients', value: match[1], unit: '', basis: '', evidence }, photo);
+  const lines = block.split(/\n/);
+  const section = lines.findIndex((line, index) => index > 0
+    && (isPrecautionaryLabel(line) || (declarationHeading.test(line) && !/^contains\s+permitted/i.test(line.trim()))
+      || /^\s*(?:nutrition(?:al)?\b|storage\b|पोषण|भंडारण|પોષણ|સંગ્રહ)/iu.test(line)));
+  const value = (section < 0 ? block : lines.slice(0, section).join('\n')).replace(ingredientHeading, '').trim();
+  if (!value) return;
+  // Keep context from the exact block even when an adjacent warning is already a separate observation.
+  return parseReading({ field: 'ingredients', value, unit: '', basis: '', evidence: block }, photo);
 }
 
 const insCode = /\bINS[\s-]*\d{3,4}[a-z]?\b(?:\s*\([ivx]+\))?/gi;
@@ -86,7 +92,7 @@ function explicitAdditives(ingredients: Reading, readings: Reading[]) {
   return additives;
 }
 
-function parseReading(raw: unknown, photo: number): Reading | undefined {
+function parseReading(raw: unknown, photo: number, stored = false): Reading | undefined {
   const item = asRecord(raw);
   if (!item || !isField(item.field)) return;
   const { field } = item;
@@ -106,13 +112,13 @@ function parseReading(raw: unknown, photo: number): Reading | undefined {
   const valueEvidence = quantitative && heading ? quote.replaceAll(heading, ' ') : quote;
   if (field === 'barcode') {
     if (!isBarcode(value) || !containsToken(barcodeDigits(quote), barcodeDigits(value), '\\d')) return;
-  } else if (!containsToken(valueEvidence, normalized(value), quantitative ? '\\d.,' : '\\p{L}\\p{N}')) return;
+  } else if (!containsToken(valueEvidence, normalized(value), quantitative ? '\\d.,' : stored ? '\\p{L}\\p{N}' : labelWord)) return;
   if (unit && !containsToken(valueEvidence, normalized(unit), '\\p{L}')) return;
   if (quantitative && (!/\d/.test(value) || !unit)) return;
   if (field === 'mrp' && !/\bm\.?\s*r\.?\s*p\b|maximum retail price/i.test(evidence)) return;
   if (field === 'expiry_date' && !/\b(?:exp(?:iry|iration|ires)?|best[\s-]+before|use[\s-]+by)\b/i.test(evidence)) return;
-  if (field === 'declared_allergens' && (!/\b(?:contains?|allergen(?:s| information| advice| declaration)?)\b/i.test(evidence)
-      || /\b(?:may contain|traces? of|shared (?:facility|equipment)|allergen[ -]free)\b/i.test(evidence))) return;
+  if (field === 'declared_allergens' && !stored && isPrecautionaryLabel(evidence)) return;
+  const unassessedDeclaration = field === 'declared_allergens' && !declarationHeading.test(evidence);
 
   if (field === 'marketing_claims' && /\b(?:not for (?:medicinal|medical|therapeutic) use|not intended to|not recommended for|not suitable for|not (?:a|to be used as a) substitute|warning|caution|may contain|allergen(?:s| information)?|keep out of reach|do not|consult (?:a |your )|store (?:in|at)|(?:serve|serving) suggestion|image (?:is )?for (?:representation|illustration)|for illustrative purposes)\b/i.test(value)) return;
 
@@ -123,7 +129,7 @@ function parseReading(raw: unknown, photo: number): Reading | undefined {
   const claimContext = field === 'marketing_claims' && context
     ? { qualifiers: [...new Set(qualifiers)], uncertain: context.uncertain !== false }
     : undefined;
-  return { field, value, unit, basis, evidence, photo, ...(claimContext && { claimContext }) };
+  return { field, value, unit, basis, evidence, photo, ...(unassessedDeclaration && {allergenContext:'unassessed'}), ...(claimContext && { claimContext }) };
 }
 
 /** Withhold mismatches. Keep unconfirmed photos separate even after user confirmation. */
@@ -168,7 +174,9 @@ export function normalizeAnalysis(raw: unknown, photoCount: number): Analysis {
     const nutrients = extractNutrients(item, item.photo);
     const ingredients = ingredientReading(item.ingredientsEvidence, item.photo);
     for (const observation of item.observations) {
-      const reading = parseReading(observation, item.photo);
+      const entry = asRecord(observation);
+      const reading = parseReading(entry?.field === 'declared_allergens' && typeof entry.evidence === 'string' && isPrecautionaryLabel(entry.evidence)
+        ? { ...entry, field: 'precautionary_allergens' } : observation, item.photo);
       if (reading && !(ingredients && reading.field === 'ingredients')) readings.push(reading);
     }
     if (ingredients) readings.push(ingredients, ...explicitAdditives(ingredients, readings));
@@ -247,8 +255,8 @@ function validReadings(result: Record<string, unknown>, photo?: number) {
     const reading = asRecord(entry);
     return reading && validPhoto(reading.photo) && (photo === undefined || reading.photo === photo)
       && (() => {
-        const parsed = parseReading(reading, reading.photo);
-        if (!parsed) return false;
+        const parsed = parseReading(reading, reading.photo, true);
+        if (!parsed || (reading.allergenContext!==undefined && reading.allergenContext!==parsed.allergenContext)) return false;
         const context = asRecord(reading.claimContext);
         return reading.claimContext === undefined || (!!parsed.claimContext && !!context
           && typeof context.uncertain === 'boolean' && context.uncertain === parsed.claimContext.uncertain

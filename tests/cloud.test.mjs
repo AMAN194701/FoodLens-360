@@ -86,3 +86,17 @@ test('repository includes expected owner and revision and refuses malformed clou
   await assert.rejects(repository.read('profiles',signal),/failed validation/);
   await assert.rejects(repository.read('profiles',signal),/offline/);
 });
+
+test('AUD-10 refuses a 51st analysis without evicting the oldest saved scan',async()=>{
+  const {saveHistory,parseHistory}=await import('../src/features/cloud/history.ts');
+  const {sample}=await import('./coach-fixtures.mjs');
+  const product=sample('history');
+  let entries=[];
+  for(let index=1;index<=50;index++) entries=saveHistory(entries,{...product,id:`scan-${index}`});
+  assert.equal(parseHistory(JSON.stringify({version:1,entries})).at(-1).id,'scan-1');
+  assert.equal(saveHistory(entries,{...product,id:'scan-50'}),entries);
+  assert.equal(saveHistory(entries,{...product,id:'scan-51'}),entries);
+  const updated=saveHistory(entries.filter(({id})=>id!=='scan-1'),{...product,id:'scan-51'});
+  assert.equal(updated.length,50);
+  assert.equal(updated[0].id,'scan-51');
+});

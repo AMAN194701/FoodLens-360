@@ -15,7 +15,8 @@ const sectionNames = {
 
 export function PersonalAllergenAlerts({ result, allergies, limited, catalogue = false }: { result: Result; allergies: Allergy[]; limited: boolean; catalogue?: boolean }) {
   const {t:uiText}=useLanguage();
-  const flagged = result.declared.length || result.ingredients.length || result.precautionary.length || result.uncertain.length;
+  const flagged = result.declared.length || result.ingredients.length || result.precautionary.length || result.uncertain.length || result.absenceClaims.length;
+  const incomplete = limited || result.incomplete || result.missing.length > 0 || result.uncertain.length > 0;
   return (
     <section className="personal-allergen-alerts" aria-label={uiText("Personalized allergen warnings")}>
       <div className="flex items-center gap-2">
@@ -28,11 +29,16 @@ export function PersonalAllergenAlerts({ result, allergies, limited, catalogue =
         <AllergenGroup catalogue={catalogue} title={uiText("Direct matches in ingredients")} matches={result.ingredients} direct />
         <AllergenGroup catalogue={catalogue} title={uiText("Possible cross-contact matches")} matches={result.precautionary} />
         <AllergenGroup catalogue={catalogue} title={uiText("Unclear allergen wording")} matches={result.uncertain} />
-        {!flagged && <p className="mt-2">{uiText("No matching words were found in the text we could read.")}</p>}
+        <AllergenGroup catalogue={catalogue} title={uiText("Printed absence claims need verification")} matches={result.absenceClaims} />
+        {!!result.unresolved.length && <details className="analysis-reading muted">
+          <summary>{uiText("Unassessed label wording")}</summary>
+          {result.unresolved.map(({photo,evidence}) => <p key={`${photo}:${evidence}`}>{!catalogue && `Photo ${photo} · `}{evidence}</p>)}
+        </details>}
+        {!flagged && !incomplete && <p className="mt-2">{uiText("No matching words were found in the text we could read.")}</p>}
         {result.missing.length > 0 && (
           <p className="mt-2"><strong>{catalogue ? 'Not available from the catalogue:' : 'Not available from the scan:'}</strong> {result.missing.map((channel) => sectionNames[channel]).join(', ')}.</p>
         )}
-        {(limited || result.incomplete || result.uncertain.length > 0) && (
+        {incomplete && (
           <p className="mt-2"><strong>{uiText("Allergy information is incomplete or unclear.")}</strong> {uiText("Check the original package.")}</p>
         )}
       </div>

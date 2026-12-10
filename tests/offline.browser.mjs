@@ -7,6 +7,7 @@ import {readCatalogueItem} from '../shared/catalogue.ts';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const fixture=sample('Offline');
+fixture.result.readings.push({field:'declared_allergens',value:'દૂધ',evidence:'Contains: દૂધ',photo:1,unit:'',basis:''});
 let requests=0;
 let catalogueRequests=0;
 const alternative=readCatalogueItem({code:'12345687',product_name:'Cached biscuit',brands:'Testing',quantity:'100 g',
@@ -77,7 +78,7 @@ try {
     const entries=[{id:data.id,product:data,scannedAt:'2026-12-10T12:00:00.000Z'}];
     localStorage.setItem('foodlens.scan-history.v1',JSON.stringify({version:1,entries}));
     localStorage.setItem('foodlens.nutrition-profiles.v1',JSON.stringify({version:1,activeId:'home',profiles:[
-      {id:'home',name:'Offline profile',goals:['high_protein'],allergies:['wheat'],custom:''},{id:'neutral',name:'Offline neutral',goals:['lower_sugar'],allergies:[],custom:''}]}));
+      {id:'home',name:'Offline profile',goals:['high_protein'],allergies:['wheat','milk'],custom:''},{id:'neutral',name:'Offline neutral',goals:['lower_sugar'],allergies:[],custom:''}]}));
     localStorage.setItem('foodlens.comparison.v1',JSON.stringify({version:1,products:[data,{...data,id:'second'}]}));
   },fixture);
   await desktop.setOffline(true);
@@ -91,6 +92,9 @@ try {
   const reopenMs=performance.now()-start;
   await page.getByRole('region',{name:'FoodLens Match Score'}).waitFor();
   await page.getByText(/wheat/i).first().waitFor();
+  const personalWarnings=page.getByRole('region',{name:'Personalized allergen warnings'});
+  await personalWarnings.getByRole('heading',{name:'Direct matches in declared allergens'}).waitFor();
+  assert.match(await personalWarnings.innerText(),/Milk · દૂધ/);
   await page.getByRole('heading',{name:'Marketing Claim Verification'}).waitFor();
   for(const [route,title] of [['/comparison','Product Comparison'],['/basket','Smart Grocery Basket'],['/nutrition','Nutrition Dashboard'],['/coach','FoodLens AI Coach']]){
     await page.goto(base+route);
@@ -135,9 +139,14 @@ try {
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByText(/Pending draft storage is unavailable or full/).waitFor();
   assert.equal(await page.locator('.photo-grid img').count(),1);
+  const other=await desktop.newPage();
+  other.setDefaultTimeout(12000);
+  await other.goto(base+'/scanner');
+  await other.getByText('No saved drafts.',{exact:true}).waitFor();
   const draftStart=performance.now();
   await page.getByRole('button',{name:'Save draft',exact:true}).click();
   await page.getByText('Draft saved on this device.',{exact:true}).waitFor();
+  await other.getByRole('button',{name:'Open draft',exact:true}).waitFor();
   const draftWriteMs=performance.now()-draftStart;
   assert.ok(await page.getByRole('button',{name:'Analyze Product',exact:true}).isDisabled());
   assert.equal(requests,0);
@@ -171,9 +180,7 @@ try {
   blockUpload=true;
   await page.getByRole('button',{name:'Analyze Product',exact:true}).dblclick({force:true});
   await page.waitForFunction(()=>document.body.textContent.includes('Analysis in progress'));
-  const other=await desktop.newPage();
-  other.setDefaultTimeout(12000);
-  await other.goto(base+'/scanner');
+  await other.getByText(/Analysis in progress · Photos:/).waitFor();
   await other.getByRole('button',{name:'Open draft',exact:true}).click();
   await other.getByRole('button',{name:'Analyze Product',exact:true}).click();
   await other.getByText(/draft is already running/i).waitFor();
@@ -181,6 +188,7 @@ try {
   blockUpload=false;releaseUpload?.();
   await page.getByRole('heading',{name:'Label analysis'}).waitFor();
   await page.getByText(/Analysis complete · Photos:/).waitFor();
+  await other.getByText(/Analysis complete · Photos:/).waitFor();
   await page.reload();
   await page.getByRole('button',{name:'Reopen analysis',exact:true}).click();
   await page.getByRole('heading',{name:'Label analysis'}).waitFor();
@@ -210,6 +218,7 @@ try {
   await page.getByRole('button',{name:'Confirm deletion',exact:true}).click();
   await page.getByText('Draft deleted.').waitFor();
 
+  await other.getByText('No saved drafts.',{exact:true}).waitFor();
   update=true;
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update();});
   await page.getByRole('button',{name:'Restart to update'}).waitFor();

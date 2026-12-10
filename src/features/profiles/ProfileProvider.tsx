@@ -11,7 +11,7 @@ type ProfileContextValue = {
   choose: (id: string) => void;
   add: (id: string, draft: ProfileDraft) => boolean;
   edit: (id: string, draft: ProfileDraft) => boolean;
-  remove: (id: string) => void;
+  remove: (id: string) => boolean;
 };
 
 const ProfileContext = createContext<ProfileContextValue | undefined>(undefined);
@@ -41,20 +41,16 @@ export function ProfileProvider({ children, owner=guest }: { children: ReactNode
   }, [key]);
 
   function persist(store: ProfileStore) {
-    if (store === current.current) return;
-    current.current = store;
+    if (store === current.current) return false;
     try {
       window.localStorage.setItem(key, JSON.stringify(store));
+      current.current = store;
       setData({ store, unavailable: false });
+      return true;
     } catch {
-      setData({ store, unavailable: true });
+      setData((previous) => ({ ...previous, unavailable: true }));
+      return false;
     }
-  }
-
-  function applyProfileChange(store: ProfileStore) {
-    if (store === current.current) return false;
-    persist(store);
-    return true;
   }
 
   return (
@@ -63,8 +59,8 @@ export function ProfileProvider({ children, owner=guest }: { children: ReactNode
       activeProfile: data.store.profiles.find(({ id }) => id === data.store.activeId),
       storageUnavailable: data.unavailable,
       choose: (id) => persist(selectProfile(current.current, id)),
-      add: (id, draft) => applyProfileChange(addProfile(current.current, id, draft)),
-      edit: (id, draft) => applyProfileChange(editProfile(current.current, id, draft)),
+      add: (id, draft) => persist(addProfile(current.current, id, draft)),
+      edit: (id, draft) => persist(editProfile(current.current, id, draft)),
       remove: (id) => persist(removeProfile(current.current, id)),
     }}>
       {children}

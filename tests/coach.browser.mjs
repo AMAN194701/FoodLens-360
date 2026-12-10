@@ -27,6 +27,17 @@ try {
   await desktop.getByRole('button',{name:'Explain the selected product'}).click();
   await desktop.getByText('Declared allergens — Wheat').waitFor();
   assert.equal(requests,0);
+  await desktop.getByLabel('Your question').fill('How much vitamin B12 is in this product?');
+  await desktop.getByRole('button',{name:'Send',exact:true}).click();
+  await desktop.getByText(/The amount of vitamin B12 is unavailable/).waitFor();
+  const latest=desktop.getByRole('list',{name:'Conversation'}).locator(':scope > li').last();
+  assert.doesNotMatch(await latest.innerText(),/Protein:|Fibre:|Calcium:/);
+  await desktop.locator('.locale-tools select').selectOption('gu');
+  await desktop.getByLabel('તમારો પ્રશ્ન').fill('આ ઉત્પાદનમાં વિટામિન બી૧૨ કેટલું છે?');
+  await desktop.getByRole('button',{name:'મોકલો',exact:true}).click();
+  await desktop.getByText(/વિટામિન બી12ની માત્રા ઉપલબ્ધ નથી/).last().waitFor();
+  await desktop.locator('.locale-tools select').selectOption('en');
+  assert.equal(requests,0);
   await desktop.getByLabel('Save chat history on this device').check();
   await desktop.getByLabel('Send my typed questions to Gemini for interpretation').check();
   await desktop.getByLabel('Your question').fill('What does INS 102 mean?');

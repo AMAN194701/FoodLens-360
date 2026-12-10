@@ -7,6 +7,8 @@ export function coachDisplay(language:Language,text:string) {
   const t=(key:string,params?:Record<string,string|number>)=>translate(language,key,params);
   let match=text.match(/^Here are the readable amounts for (.+)\.$/);
   if(match?.[1]) return t('Here are the readable amounts for {product}.',{product:match[1]});
+  match=text.match(/^The amount of (.+) is unavailable\. (The available label readings conflict\.|The selected evidence has no readable amount for this nutrient\.)$/);
+  if(match?.[1] && match[2]) return `${t('The amount of {nutrient} is unavailable.',{nutrient:t(match[1])})} ${t(match[2])}`;
   match=text.match(/^(Provisional )?Match Score: (\d+)\/100\.$/);
   if(match?.[2]) return t(match[1]?'Provisional Match Score: {score}/100.':'Match Score: {score}/100.',{score:formats(language).number(Number(match[2]))});
   match=text.match(/^Recorded nutrition · (\d+) of (\d+) days logged\.$/);

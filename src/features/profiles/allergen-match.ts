@@ -2,29 +2,9 @@ import { normalized } from '../../../shared/label-text.ts';
 import type { Reading } from '../../../shared/packaged-food.ts';
 import type { Allergy } from './profiles.ts';
 
-// Keep this vocabulary and docs/ALLERGEN_MATCHING.md in sync.
-const aliases: Record<Allergy, string> = {
-  milk: 'milk|buttermilk|dairy|whey|casein|caseinates?',
-  egg: 'eggs?|albumen|egg whites?|egg yolks?',
-  wheat: 'wheat|maida|semolina|durum|spelt',
-  soy: 'soy|soya|soy[ -]?beans?',
-  peanuts: 'peanuts?|ground[ -]?nuts?',
-  tree_nuts: 'tree[ -]+nuts?|(?:almonds?|cashews?|walnuts?|pecans?|pistachios?|hazelnuts?|macadamias?)(?:[ -]+nuts?)?|brazil[ -]+nuts?',
-  fish: 'fish|cod|salmon|tuna|anchov(?:y|ies)|sardines?',
-  crustaceans: 'crustacean(?:s| shellfish)?|shrimp|prawns?|crabs?|lobsters?|crayfish',
-  molluscs: 'mollus[ck](?:s|an shellfish)?|clams?|mussels?|oysters?|scallops?|squid|octopus',
-  sesame: 'sesame|tahini',
-  mustard: 'mustard',
-  celery: 'celery|celeriac',
-  lupin: 'lupin(?:e)?',
-  sulfites: 'sul(?:f|ph)ites?|sul(?:f|ph)ur dioxide',
-};
-
-const groups: { words: string; allergies: Allergy[] }[] = [
-  { words: 'nuts?', allergies: ['peanuts', 'tree_nuts'] },
-  { words: 'shellfish', allergies: ['crustaceans', 'molluscs'] },
-  { words: 'gluten', allergies: ['wheat'] },
-];
+import { advisoryPrefix, declarationHeading, ingredientHeading, isPrecautionaryLabel, labelToken,
+  negativePrefix, negativeSuffix, normalizeAllergenText } from '../../../shared/allergen-language.ts';
+import { aliases, ambiguousGroups, regionalContext } from './allergen-vocabulary.ts';
 
 const sourceChannels = {
   ingredients: 'ingredients',
@@ -33,60 +13,69 @@ const sourceChannels = {
 } as const;
 
 type SourceChannel = (typeof sourceChannels)[keyof typeof sourceChannels];
-type Channel = SourceChannel | 'uncertain';
 type Evidence = { photo: number; evidence: string; terms: string[] };
 type Match = { allergy: Allergy; sources: Evidence[] };
 type MatchedTerm = { term: string; start: number; end: number; allergy: Allergy };
 
-const advisory = /\b(?:may (?:also )?contain|possible traces? of|traces? of|cross[- ](?:contact|contamination)|(?:made|packed|produced|manufactured|processed) (?:in (?:a |the )?(?:shared )?facility|on (?:the )?(?:shared |same )?(?:equipment|line))|shared (?:equipment|facility|line)|same (?:equipment|facility|line))\b/i;
-const negative = /^(?:but\s+)?(?:(?:ingredients?|allergens?|contains?)\s*:\s*)?(?:no\b|not\b|without\b|free from\b|does not contain\b|contains? no\b)/i;
-const channelHeading = /^(ingredients?|contains?|allergens?)\s*:/i;
-const plantMilk = /\b(?:oat|soy|soya|almond|coconut|rice|cashew|hemp|pea|hazelnut|plant)[\s-]+$/i;
-const nonWheatSemolina = /\b(?:rice|corn|maize)[\s-]+$/i;
-
-function clean(text: string) {
-  return text.normalize('NFKC').replace(/[–—]/g, '-').replace(/\bnon[\s-]*dairy\b/gi, '')
-    .replace(/\b[\p{L}]+(?:-[\p{L}]+)*(?:\s*-\s*|\s+)free\b/giu, '').trim();
+type EvidenceChannel = SourceChannel | 'absenceClaims' | 'uncertain';
+const vocabulary = (Object.entries(aliases) as [Allergy, string][]).map(([allergy, words]) => ({ allergy, pattern: labelToken(`(?:${words})(?:નું|નો|ની|ના|માંથી|યુક્ત)?`) }));
+export function allergenReferences(text: string) {
+  const input=normalizeAllergenText(text);
+  return vocabulary.filter(({pattern})=>input.search(pattern)>=0).map(({allergy})=>allergy);
 }
 
-function parts(reading: Reading, original: SourceChannel) {
-  const value = reading.value.normalize('NFKC');
-  const evidence = reading.evidence.normalize('NFKC');
-  const offset = normalized(evidence).indexOf(normalized(value));
-  const previous = offset < 0 ? '' : normalized(evidence).slice(0, offset).split(/[.;]/).at(-1) ?? '';
-  // A short extracted value can omit the qualifier that precedes it in the quote.
-  let channel = advisory.test(previous) ? 'precautionary' as const : original;
-  if ((negative.test(previous.trim()) || /\bdoes not contain\s*$/i.test(previous)) && !channelHeading.test(value)) return [];
+const groups = ambiguousGroups.map(({ words, allergies }) => ({ pattern: labelToken(words), allergies }));
+const englishContext = 'and|or|with|of|in|a|the|on|that|also|contains?|allergens?|allergy|declaration|statement|information|advice|manufactured|processed|made|packed|produced|shared|equipment|same|line|facility|may|possibly|possible|traces?|cross|contact|contamination|free|from|does|do|handle|process|not|no|without|products?|derivatives?|proteins?|powder|solids?|flour|oil|seeds?|extract|sodium|potassium|calcium|lecithin|flavour(?:ing)?|flavor(?:ing)?|starch|concentrate|isolate|skimmed|dried|whole|natural|tree|nuts?|soy|oat|rice|corn|maize|coconut|hemp|pea|plant';
+const understood = labelToken([`(?:${Object.values(aliases).join('|')})(?:નું|નો|ની|ના|માંથી|યુક્ત)?`, ambiguousGroups.map(({words}) => words).join('|'), englishContext, `(?:${regionalContext})(?:નું|નો|ની|ના|માંથી|યુક્ત)?`].join('|'));
+const missingText = /^(?:\[?(?:unknown|unreadable|illegible|not visible|not available|not assessed|missing|अज्ञात|अपठनीय|अस्पष्ट|અજ્ઞાત|અસ્પષ્ટ|વાંચી શકાય તેમ નથી)\]?|n\/a|-)\.?$/iu;
+const partialText = /\[(?:unreadable|illegible|unclear|cropped|अस्पष्ट|અસ્પષ્ટ)\]|\.{3}|…|\ufffd/iu;
+const plantMilk = /(?:\b(?:oat|soy|soya|almond|coconut|rice|cashew|hemp|pea|hazelnut|plant)[\s-]+|(?:बादाम|नारियल|सोया|चावल|ओट्स|काजू)(?: का)?\s+|(?:બદામ|નાળિયેર|સોયા|ચોખા|ઓટ્સ|કાજુ)(?:નું|નો|ની)?\s+)$/iu;
+const nonWheatSemolina = /(?:\b(?:rice|corn|maize)[\s-]+)$/iu;
+const contextualPrefix = /^open food facts(?: english ingredients| allergens| possible traces of)?:\s*/iu;
+const stopHeading = /^(?:nutrition(?:al)?\b|storage\b|पोषण|भंडारण|પોષણ|સંગ્રહ)/iu;
+const scopedHeading = /^(?:contains?\b(?!\s+permitted)|allergens?(?: information| advice| declaration)?\s*:|एलर्ज[ेन]+\s*:|एलर्जी(?:कारक| की जानकारी)\s*:|એલર્જન(?:્સ)?\s*:|એલર્જી(?:કારક|ની માહિતી)\s*:)/iu;
+const splitClauses = /[;।\n]+|\.(?!\d)|(?<=(?:है|हैं|છે)),\s*|,\s*(?=(?:but\s+)?(?:contains?|does not contain|do not contain|not|no|without|free from)\b)|,?\s*\bbut\s+(?=(?:contains?|does not contain|do not contain)\b)|[,\s]+(?:परंतु|लेकिन|પરંતુ|પણ)\s+/iu;
+const unsupportedIngredient = /(?:(?!\p{Script=Latin})\p{L})/u;
 
-  const prefix = /^milk\b/i.test(value) ? plantMilk.exec(previous)?.[0]
-    : /^semolina\b/i.test(value) ? nonWheatSemolina.exec(previous)?.[0] : undefined;
-  const scopedValue = prefix ? prefix + value : value;
-  const segments: { text: string; channel: SourceChannel }[] = [];
-  for (const fragment of scopedValue.split(/[.;\n]+|,\s*(?=(?:but\s+)?(?:not|no|without|free from)\b)|\bbut\s+(?=contains?\b)/i)) {
-    const text = clean(fragment);
-    if (!text || negative.test(text)) continue;
-    if (channelHeading.test(text)) channel = original;
-    const warning = advisory.exec(text);
-    if (!warning) {
-      segments.push({ text, channel });
+function parts(reading: Reading, original: SourceChannel) {
+  const value = normalizeAllergenText(reading.value);
+  const quote = normalizeAllergenText(reading.evidence).replace(contextualPrefix, '');
+  // The quote carries qualifiers and compound ingredient names that an extracted value can omit.
+  const text = quote.replace(/\s+/g, ' ').includes(value.replace(/\s+/g, ' ')) ? quote : value;
+  const segments: { text: string; channel: Exclude<EvidenceChannel, 'uncertain'> }[] = [];
+  for (const fragment of text.split(splitClauses)) {
+    const clause = fragment.trim();
+    if (stopHeading.test(clause)) break;
+    const startsIngredients = ingredientHeading.test(clause);
+    const body = clause.replace(ingredientHeading, '').replace(/^allergens?(?: information| advice| declaration)?\s*:\s*/iu, '');
+    if (!body || missingText.test(body)) continue;
+    // A facility that expressly does not handle an allergen supplies neither a direct match nor a precaution.
+    const disclaimer = /\b(?:does|do) not (?:contain|handle|process)\b/i;
+    if (advisoryPrefix.test(body) && disclaimer.test(body)) continue;
+    if (negativePrefix.test(body) || (negativeSuffix.test(body) && !isPrecautionaryLabel(body))) {
+      segments.push({text:body, channel:'absenceClaims'});
       continue;
     }
-    if (warning.index > 0) segments.push({ text: text.slice(0, warning.index), channel });
-    channel = 'precautionary';
-    const advisoryText = text.slice(warning.index).split(/\b(?:does|do) not (?:contain|handle|process)\b/i)[0] ?? '';
-    if (advisoryText) segments.push({ text: advisoryText, channel });
+    const channel = startsIngredients ? 'ingredients' : original !== 'ingredients' && scopedHeading.test(body) ? 'declared' : original;
+    const warning = advisoryPrefix.exec(body);
+    if (warning && warning.index > 0) {
+      const prefix = body.slice(0, warning.index).replace(/\bnon[\s-]*dairy\b/gi, '').trim();
+      if (prefix) segments.push({text:prefix, channel});
+      segments.push({text:body.slice(warning.index), channel:'precautionary'});
+      continue;
+    }
+    const cleaned = body.replace(/\bnon[\s-]*dairy\b/gi, '')
+      .replace(/\b[a-z]+(?:-[a-z]+)*(?:\s*-\s*|\s+)free\b/giu, '').trim();
+    if (cleaned) segments.push({text:cleaned, channel:isPrecautionaryLabel(body) ? 'precautionary' : channel});
   }
   return segments;
 }
 
-function words(text: string, pattern: string, allergy: Allergy): MatchedTerm[] {
-  const matches = text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${pattern})(?![\\p{L}\\p{N}])`, 'giu'));
-  return [...matches].flatMap(({ 0: term, index }) => {
+function words(text: string, pattern: RegExp, allergy: Allergy): MatchedTerm[] {
+  return [...text.matchAll(pattern)].flatMap(({ 0: term, index }) => {
     const prefix = text.slice(0, index);
-    if (allergy === 'milk' && /^milk$/i.test(term)
-      && plantMilk.test(prefix)) return [];
-    if (allergy === 'wheat' && /^semolina$/i.test(term)
-      && nonWheatSemolina.test(prefix)) return [];
+    if (allergy === 'milk' && /^(?:milk(?: |$)|दूध|દૂધ)/iu.test(term) && plantMilk.test(prefix)) return [];
+    if (allergy === 'wheat' && term === 'semolina' && nonWheatSemolina.test(prefix)) return [];
     return [{ term, start: index, end: index + term.length, allergy }];
   });
 }
@@ -103,42 +92,56 @@ function add(group: Map<Allergy, Evidence[]>, reading: Reading, term: MatchedTer
 }
 
 export function matchProfileAllergens(allergies: Allergy[], readings: Reading[]) {
-  const byChannel: Record<Channel, Map<Allergy, Evidence[]>> = {
-    ingredients: new Map(), declared: new Map(), precautionary: new Map(), uncertain: new Map(),
+  const byChannel: Record<EvidenceChannel, Map<Allergy, Evidence[]>> = {
+    ingredients: new Map(), declared: new Map(), precautionary: new Map(), uncertain: new Map(), absenceClaims: new Map(),
   };
   const seen = new Set<SourceChannel>();
-  let incomplete = false;
+  const unresolved: Evidence[] = [];
   for (const reading of readings) {
     if (!Object.hasOwn(sourceChannels, reading.field)) continue;
     const source = sourceChannels[reading.field as keyof typeof sourceChannels];
-    const text = normalized(reading.value);
-    if (/^(?:\[?(?:unknown|unreadable|illegible|not visible|not available|not assessed|missing)\]?|n\/a|[-–—])\.?$/i.test(text)) {
-      incomplete = true;
-      continue;
+    const unassessed = reading.allergenContext==='unassessed' || (source==='declared'
+      && !declarationHeading.test(reading.evidence) && !isPrecautionaryLabel(reading.evidence));
+    const value = normalizeAllergenText(reading.value);
+    if (missingText.test(value) || partialText.test(value) || partialText.test(reading.evidence)) {
+      unresolved.push({photo:reading.photo,evidence:reading.evidence,terms:[]});
+      if (missingText.test(value)) continue;
     }
-    if (/\[(?:unreadable|illegible|unclear|cropped)\]/i.test(text)) incomplete = true;
-    const fragments = parts(reading, source);
-    // A readable negative statement provides text to review, but not safety clearance.
-    if (!fragments.length && reading.value.trim()) seen.add(source);
-    for (const { text, channel } of fragments) {
-      seen.add(channel);
-      const explicit = (Object.keys(aliases) as Allergy[]).flatMap((allergy) => words(text, aliases[allergy], allergy));
+    for (const { text, channel } of parts(reading, source)) {
+      const explicit = vocabulary.flatMap(({allergy, pattern}) => words(text, pattern, allergy));
       for (const match of explicit) {
-        if (allergies.includes(match.allergy)) add(byChannel[channel], reading, match);
+        if (allergies.includes(match.allergy)) add(byChannel[unassessed && channel !== 'absenceClaims' ? 'uncertain' : channel], reading, match);
       }
+      if (unassessed && channel !== 'absenceClaims') {
+        unresolved.push({photo:reading.photo,evidence:reading.evidence,terms:[]});
+        continue;
+      }
+      if (channel === 'absenceClaims') {
+        if (explicit.some(({allergy})=>allergies.includes(allergy))) {
+          unresolved.push({photo:reading.photo,evidence:reading.evidence,terms:[]});
+        }
+        continue;
+      }
+      const hasGroup=groups.some(({pattern})=>text.search(pattern)>=0);
+      seen.add(channel);
       for (const group of groups) {
         for (const allergy of group.allergies.filter((item) => allergies.includes(item))) {
-          for (const term of words(text, group.words, allergy)) {
+          for (const term of words(text, group.pattern, allergy)) {
             if (!explicit.some((match) => match.start < term.end && term.start < match.end)) {
               add(byChannel.uncertain, reading, term);
             }
           }
         }
       }
+      const remaining = text.replace(understood, ' ');
+      if (channel === 'ingredients' ? unsupportedIngredient.test(remaining)
+        : /\p{L}/u.test(remaining) || (!explicit.length && !hasGroup)) {
+        unresolved.push({photo:reading.photo,evidence:reading.evidence,terms:[]});
+      }
     }
   }
 
-  const matches = (channel: Channel): Match[] => [...new Set(allergies)].flatMap((allergy) => {
+  const matches = (channel: EvidenceChannel): Match[] => [...new Set(allergies)].flatMap((allergy) => {
     const sources = byChannel[channel].get(allergy);
     return sources?.length ? [{ allergy, sources }] : [];
   });
@@ -147,7 +150,9 @@ export function matchProfileAllergens(allergies: Allergy[], readings: Reading[])
     declared: matches('declared'),
     precautionary: matches('precautionary'),
     uncertain: matches('uncertain'),
-    incomplete,
+    absenceClaims: matches('absenceClaims'),
+    unresolved: [...new Map(unresolved.map((item) => [`${item.photo}:${item.evidence}`,item])).values()],
+    incomplete: unresolved.length > 0,
     missing: (['ingredients', 'declared', 'precautionary'] as const).filter((channel) => !seen.has(channel)),
   };
 }

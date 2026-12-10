@@ -324,3 +324,46 @@ test("explicit zero added sugars remains distinct from total sugars on a GMS hea
   assert.equal(score.completeness.percent,100);
   assert.deepEqual(score.unassessedGoals,[]);
 });
+
+test('AUD-02 rate-limited uploads are denied before the multipart body is read',async()=>{
+  const upload=request();
+  let called=0;
+  const response=await handleRequest(upload,{GEMINI_API_KEY:'fixture'},async()=>{called++;},()=>12);
+  assert.equal(response.status,429);
+  assert.equal(response.headers.get('Retry-After'),'12');
+  assert.equal(upload.bodyUsed,false);
+  assert.equal(called,0);
+});
+
+test('AUD-16 client cancellation reaches extraction and skips highlight prioritization',async()=>{
+  const abort=new AbortController();
+  const body=new FormData();
+  body.append('images',jpeg);
+  const upload=new Request('http://localhost:8787/api/packaged-food/analyze',{method:'POST',body,signal:abort.signal});
+  let calls=0;
+  const response=await handleRequest(upload,{GEMINI_API_KEY:'fixture'},async(_url,{signal})=>{
+    calls++;
+    abort.abort();
+    assert.equal(signal.aborted,true);
+    signal.throwIfAborted();
+  });
+  assert.equal(response.status,499);
+  assert.equal(calls,1);
+});
+
+test('AUD-16 client cancellation also reaches optional highlight prioritization',async()=>{
+  const {prioritizeSummary}=await import('../worker/gemini.ts');
+  const {sample}=await import('./coach-fixtures.mjs');
+  const controller=new AbortController();
+  let calls=0;
+  let cancelled=false;
+  const order=await prioritizeSummary(sample('cancelled highlights').result,'fixture',async(_url,{signal})=>{
+    calls++;
+    controller.abort();
+    cancelled=signal.aborted;
+    signal.throwIfAborted();
+  },controller.signal);
+  assert.deepEqual(order,[]);
+  assert.equal(calls,1);
+  assert.equal(cancelled,true);
+});

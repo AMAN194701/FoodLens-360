@@ -11,8 +11,8 @@ const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','preview','
 const reading=(field,value,unit='',evidence=value)=>({field,value,unit,evidence,basis:''});
 const scan=normalizeAnalysis({relationship:'same_product',photos:[{photo:1,quality:'readable',match:'same_product',identityEvidence:'',
   observations:[reading('product_name','Original biscuit'),reading('brand','Test foods'),reading('package_weight','300','g','Net weight 300 g'),
-    reading('marketing_claims','Low sugar'),reading('declared_allergens','Milk','','Contains milk'),reading('precautionary_allergens','Soy','','May contain soy')],
-  ingredientsEvidence:'Ingredients: Wheat flour, sugar, milk.',
+    reading('marketing_claims','Low sugar'),reading('declared_allergens','દૂધ','','એલર્જન: દૂધ'),reading('precautionary_allergens','Soy','','May contain soy')],
+  ingredientsEvidence:'સામગ્રી: ઘઉંનો લોટ, ખાંડ, દૂધ.',
   nutrientStatements:[['Protein','8','g'],['Fibre','5','g'],['Added sugars','8','g'],['Total sugars','12','g'],['Sodium','200','mg'],['Saturated fat','2','g']]
     .map(([name,amount,unit])=>({name,amount,unit,basis:'Per 100 g',evidence:`${name} ${amount} ${unit} Per 100 g`}))}]},1);
 const alternative=readCatalogueItem({code:'12345687',product_name:'Alternative biscuit',brands:'Test foods',quantity:'150 g',
@@ -56,6 +56,7 @@ try {
   await page.getByLabel('Shopping for').selectOption('household');
   await page.getByRole('checkbox',{name:'Lower sugar'}).check();
   await page.getByText(/Milk allergy: confirmed allergy conflict/).waitFor();
+  await page.getByText(/Savings mode also requires a supported nutrition improvement/).waitFor();
   await page.getByRole('button',{name:'Optimize Basket'}).click();
   await page.getByRole('heading',{name:'No feasible basket found'}).waitFor();
   await products.getByText('People who will use this product').click();
@@ -78,6 +79,18 @@ try {
   assert.equal(await products.getByRole('heading',{name:'Original biscuit'}).count(),1);
   await page.getByText('Save or restore a named basket').click();
   await page.getByLabel('Basket name').fill('First trip');
+  await page.evaluate(()=>{
+    window.basketSetItem=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(key==='foodlens.basket.v1') throw new DOMException('Quota fixture','QuotaExceededError');
+      window.basketSetItem.call(this,key,value);
+    };
+  });
+  await page.getByRole('button',{name:'Save basket',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:/last saved basket/}).waitFor();
+  assert.equal(await page.getByLabel('Basket name').inputValue(),'First trip');
+  assert.equal(await page.getByText('Named basket saved.',{exact:true}).count(),0);
+  await page.evaluate(()=>{Storage.prototype.setItem=window.basketSetItem;});
   await page.getByRole('button',{name:'Save basket',exact:true}).click();
   // Saving a plan invalidates old proposals like other basket edits.
   await page.getByRole('button',{name:'Optimize Basket'}).click();

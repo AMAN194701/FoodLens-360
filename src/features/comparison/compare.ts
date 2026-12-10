@@ -134,7 +134,7 @@ export function compareMatches(products: ComparisonProduct[], basis: ScoreBasis,
   else if (!samePreparation) reason = 'Preparation differs or is unclear. Compare the label readings without an overall ranking.';
   else if (!profile) reason = 'Choose a nutrition profile to assess your personal match.';
   else if (items.some(({ allergy, warnings, product }) => warnings.some(({ field }) => field === 'warnings')
-    || product.result.conflicts.some(({ field }) => ['warnings','declared_allergens','precautionary_allergens'].includes(field))
+    || product.result.conflicts.some(({ field }) => ['warnings','declared_allergens','precautionary_allergens','ingredients'].includes(field))
     || product.result.issues.length || (profile.allergies.length && (allergy.incomplete || allergy.missing.length
       || allergy.declared.length || allergy.ingredients.length || allergy.precautionary.length || allergy.uncertain.length)))) {
     reason = 'An allergy concern, package warning or incomplete label needs review. There is no overall recommendation.';

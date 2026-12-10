@@ -14,6 +14,27 @@ export type ScanDraft = {
   job?: Attempts; result?: Result; photoCount: number;
 };
 type DraftState = 'offline'|'pending'|'waiting'|'running';
+const draftChannel = (owner:string) => `foodlens.drafts.${owner}`;
+export function watchDrafts(owner:string, refresh:()=>void) {
+  let channel:BroadcastChannel|undefined;
+  try {
+    channel=new BroadcastChannel(draftChannel(owner));
+    channel.onmessage=refresh;
+  } catch { /* Focus refresh also covers browsers where channels are unavailable. */ }
+  window.addEventListener('focus',refresh);
+  return ()=>{
+    channel?.close();
+    window.removeEventListener('focus',refresh);
+  };
+}
+
+function notifyDrafts(owner:string) {
+  try {
+    const channel=new BroadcastChannel(draftChannel(owner));
+    try { channel.postMessage(null); } finally { channel.close(); }
+  } catch { /* Storage has already committed. */ }
+}
+
 export function draftState(job: Attempts | undefined,online: boolean,now=Date.now()):DraftState {
   if ((job?.leasedUntil ?? 0)>now) return 'running';
   if (!online) return 'offline';
@@ -36,10 +57,10 @@ export function draftsFor(owner:string) {
     request.onsuccess=()=>done((request.result as ScanDraft[]).filter((item)=>validDraft(item,owner)).sort((a,b)=>b.updatedAt-a.updatedAt));
   });
 }
-export function saveDraft(owner:string,files:File[],existing?:ScanDraft,now=Date.now()) {
+export async function saveDraft(owner:string,files:File[],existing?:ScanDraft,now=Date.now()) {
   if (!validKey(owner) || !validateDraftPhotos(files) || (existing && existing.owner!==owner)) return Promise.reject(new Error('Invalid draft'));
   const id=existing?.id ?? crypto.randomUUID();
-  return transaction<ScanDraft>('readwrite',(store,done,fail)=>{
+  const saved=await transaction<ScanDraft>('readwrite',(store,done,fail)=>{
     const request=store.index('workspace').getAll(owner);
     request.onsuccess=()=>{
       const all=(request.result as ScanDraft[]).filter((item)=>validDraft(item,owner));
@@ -56,14 +77,17 @@ export function saveDraft(owner:string,files:File[],existing?:ScanDraft,now=Date
       done(item);
     };
   });
+  notifyDrafts(owner);
+  return saved;
 }
-export function deleteDraft(owner:string,id:string) {
-  return transaction<void>('readwrite',(store,done)=>{store.delete([owner,id]);done();});
+export async function deleteDraft(owner:string,id:string) {
+  await transaction<void>('readwrite',(store,done)=>{store.delete([owner,id]);done();});
+  notifyDrafts(owner);
 }
 
 /** Acquires an atomic, expiring lease only after the scanner's explicit Analyze action. */
-export function approveDraft(owner:string,draft:ScanDraft,now=Date.now()) {
-  return transaction<ScanDraft | undefined>('readwrite',(store,done)=>{
+export async function approveDraft(owner:string,draft:ScanDraft,now=Date.now()) {
+  const leased=await transaction<ScanDraft | undefined>('readwrite',(store,done)=>{
     const request=store.get([owner,draft.id]);
     request.onsuccess=()=>{
       const current=request.result as ScanDraft|undefined;
@@ -75,10 +99,12 @@ export function approveDraft(owner:string,draft:ScanDraft,now=Date.now()) {
       done(item);
     };
   });
+  if (leased) notifyDrafts(owner);
+  return leased;
 }
 
-export function settleDraft(approved:ScanDraft, result?:Result, retrySeconds?:number, cancelled=false, now=Date.now()) {
-  return transaction<void>('readwrite',(store,done)=>{
+export async function settleDraft(approved:ScanDraft, result?:Result, retrySeconds?:number, cancelled=false, now=Date.now()) {
+  await transaction<void>('readwrite',(store,done)=>{
     const request=store.get([approved.owner,approved.id]);
     request.onsuccess=()=>{
       const current=request.result as ScanDraft|undefined;
@@ -90,11 +116,13 @@ export function settleDraft(approved:ScanDraft, result?:Result, retrySeconds?:nu
       done();
     };
   });
+  notifyDrafts(approved.owner);
 }
 
-export function deleteWorkspaceDrafts(owner:string) {
-  return transaction<void>('readwrite',(store,done)=>{
+export async function deleteWorkspaceDrafts(owner:string) {
+  await transaction<void>('readwrite',(store,done)=>{
     const request=store.index('workspace').getAllKeys(owner);
     request.onsuccess=()=>{for(const key of request.result)store.delete(key);done();};
   });
+  notifyDrafts(owner);
 }

@@ -62,13 +62,13 @@ function ingredientRisks(result: SuccessfulScan) {
 function preparation(result: SuccessfulScan) {
   return result.readings.some(({field})=>field==='preparation_instructions') || result.nutrients.some(({basis})=>/\b(?:prepared|with milk|reconstitut\w*|as consumed)\b/i.test(basis));
 }
-function safety(result: SuccessfulScan, profile: Profile) {
+function safety(result: SuccessfulScan, profile: Profile, catalogue: boolean) {
   if ([...result.readings,...result.conflicts].some(({field})=>field==='warnings')) return 'Manufacturer warning';
   if (!profile.allergies.length) return;
   const applied = matchProfileAllergens(profile.allergies,result.readings);
   if (applied.declared.length || applied.ingredients.length) return 'Confirmed allergy conflict';
   if (applied.precautionary.length) return 'Possible cross-contact';
-  if (applied.missing.length || applied.incomplete || applied.uncertain.length || result.issues.length
+  if (catalogue || applied.missing.length || applied.incomplete || applied.uncertain.length || result.issues.length
     || result.conflicts.some(({field})=>['declared_allergens','precautionary_allergens','ingredients'].includes(field))) return 'Allergy information is unknown or incomplete';
 }
 const exact = (score: ReturnType<typeof foodLensMatchOnBasis>) => score.criteria.filter((item)=>item.impact!=='unavailable').filter((item)=>item.amountRange[0]===item.amountRange[1]);
@@ -91,7 +91,7 @@ export function rankAlternatives(source: SuccessfulScan, candidates: Candidate[]
     if (product.source?.quality.length || preparation(source)!==preparation(candidate) || (product.source && preparation(source))) {
       return reject('Catalogue inconsistency or incompatible preparation');
     }
-    const warning = safety(candidate,profile);
+    const warning = safety(candidate,profile,!!product.source);
     if (warning) return reject(warning);
     if (goals.includes('vegetarian') && !candidate.readings.some(({field,value})=>field==='marketing_claims' && /^(?:vegetarian|vegan)$/i.test(value))) return reject('Vegetarian preference could not be confirmed');
     const base = {id:'source',photoCount:1,result:source};

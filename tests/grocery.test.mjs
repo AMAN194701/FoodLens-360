@@ -147,3 +147,11 @@ test('reports locked items as the binding budget constraint',()=>{
   const fixed={...req('locked','cereal',[opt('original',1200)]),locked:true};
   assert.match(solve([fixed],'balanced',1100).reason,/Locked products alone/);
 });
+
+test('AUD-15 savings candidates still need a nutritional improvement',()=>{
+  const source=product('source','First biscuit','300',undefined,'8',60);
+  const equivalent=product('alt','Second biscuit','300',undefined,'8',22);
+  const state={...emptyBasket(),budget:10000,mode:'savings',items:[row(source)]};
+  const problem=buildProblem(state,[],[equivalent]);
+  assert.deepEqual(problem.requirements[0].options.map(({product})=>product.id),['source']);
+});

@@ -31,14 +31,15 @@ export function ComparisonProvider({ children, owner=guest }: { children: ReactN
   function change(action: Change) {
     const products = updateComparison(current.current, action);
     if (products === current.current) return false;
-    current.current = products;
     try {
       localStorage.setItem(key, JSON.stringify({ version: 1, products }));
+      current.current = products;
       setState({ products, storageUnavailable: false });
+      return true;
     } catch {
-      setState({ products, storageUnavailable: true });
+      setState((previous) => ({ ...previous, storageUnavailable: true }));
+      return false;
     }
-    return true;
   }
   return <ComparisonContext.Provider value={{ ...state, change }}>{children}</ComparisonContext.Provider>;
 }

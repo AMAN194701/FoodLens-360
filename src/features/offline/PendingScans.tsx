@@ -3,7 +3,7 @@ import { clearCatalogueMemory } from '../alternatives/catalogue-client';
 import {useEffect,useState} from 'react';
 import {useLanguage} from '../i18n/LanguageProvider';
 import {useConnectivity} from './connectivity';
-import {deleteDraft,draftsFor,draftState,saveDraft,validateDraftPhotos} from './drafts';
+import {deleteDraft,draftsFor,draftState,saveDraft,validateDraftPhotos,watchDrafts} from './drafts';
 import type {ScanDraft} from './drafts';
 
 const statuses = {offline:'Waiting for internet access',pending:'Ready for manual analysis',waiting:'Retry later',running:'Analysis in progress'};
@@ -18,6 +18,7 @@ export function PendingScans({owner,files,opened,onOpen,refresh}:{owner:string;f
   const [catalogue,setCatalogue]=useState<number>();
   const [confirmation,setConfirmation]=useState('');
   const [tick,setTick]=useState(0);
+  useEffect(()=>watchDrafts(owner,()=>setTick((value)=>value+1)),[owner]);
   useEffect(()=>{
     let mounted=true;
     void draftsFor(owner).then((items)=>{if(mounted){setDrafts(items);setFailed(false);}}).catch(()=>{if(mounted)setFailed(true);});
@@ -38,8 +39,11 @@ export function PendingScans({owner,files,opened,onOpen,refresh}:{owner:string;f
       onOpen(draft);
       setTick((value)=>value+1);
       setMessage('Draft saved on this device.');
-    } catch {setMessage('Pending draft storage is unavailable or full. Keep your current photos open and try freeing storage.');}
-    finally {setBusy(false);}
+    } catch (failure) {
+      setMessage(failure instanceof Error && failure.message==='The draft changed in another tab. Reopen the saved draft.'
+        ? failure.message
+        : 'Pending draft storage is unavailable or full. Keep your current photos open and try freeing storage.');
+    } finally {setBusy(false);}
   }
   async function remove(id:string) {
     setBusy(true);

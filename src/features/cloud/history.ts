@@ -4,6 +4,7 @@ import {assessClaims,outcomes} from '../claims/verify.ts';
 import {ruleVersion} from '../claims/rules.ts';
 import type {ComparisonProduct} from '../comparison/store.ts';
 
+export const historyLimit=50;
 export const historyKey='foodlens.scan-history.v1';
 export type ScanEntry={id:string;product:ComparisonProduct;scannedAt:string; claims?:{ruleset:string;items:{wording:string;status:keyof typeof outcomes;rule?:string}[]}};
 export function parseHistory(raw:string|null): ScanEntry[] {
@@ -12,7 +13,7 @@ export function parseHistory(raw:string|null): ScanEntry[] {
     const data=asRecord(JSON.parse(raw));
     if (data?.version!==1 || !Array.isArray(data.entries)) return [];
     const seen=new Set<string>();
-    return data.entries.slice(0,50).flatMap((value)=>{
+    return data.entries.slice(0,historyLimit).flatMap((value)=>{
       const entry=asRecord(value);
       const product=parseComparison(JSON.stringify({version:1,products:[entry?.product]}))[0];
       if (!product || entry?.id!==product.id || seen.has(product.id)
@@ -30,8 +31,8 @@ export function parseHistory(raw:string|null): ScanEntry[] {
   } catch { return []; }
 }
 export function saveHistory(entries:ScanEntry[],product:ComparisonProduct,scannedAt=new Date().toISOString()) {
-  if (entries.some(({id})=>id===product.id)) return entries;
+  if (entries.length>=historyLimit || entries.some(({id})=>id===product.id)) return entries;
   const claims=product.source?undefined:{ruleset:ruleVersion,items:assessClaims(product.result).slice(0,75)
     .map(({claim,status,rule})=>({wording:claim.wording,status,...(rule&&{rule:rule.id})}))};
-  return [{id:product.id,product,scannedAt,...(claims&&{claims})},...entries].slice(0,50);
+  return [{id:product.id,product,scannedAt,...(claims&&{claims})},...entries];
 }

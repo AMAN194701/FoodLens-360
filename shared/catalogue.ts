@@ -74,7 +74,10 @@ export function readCatalogueItem(input: unknown, retrieved: number): CatalogueI
   add('product_name',name);
   add('brand',text(item.brands));
   add('barcode',code);
-  add('ingredients',text(item.ingredients_text_en,3500) || text(item.ingredients_text,3500));
+  const originalIngredients = text(item.ingredients_text,3500);
+  const englishIngredients = text(item.ingredients_text_en,3500);
+  add('ingredients', originalIngredients);
+  if (englishIngredients !== originalIngredients) add('ingredients', englishIngredients, '', 'Open Food Facts English ingredients');
   const words = (values: unknown)=>tags(values,20).filter((tag)=>tag.startsWith('en:')).map((tag)=>tag.slice(3).replaceAll('-',' ')).join(', ');
   add('declared_allergens',words(item.allergens_tags),'','Open Food Facts allergens');
   add('precautionary_allergens',words(item.traces_tags),'','Open Food Facts possible traces of');

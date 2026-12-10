@@ -1,3 +1,4 @@
+import { nutrientQuestion, nutrientReferences, queryNutrient } from './nutrient-question.ts';
 import type { CoachTool } from '../../../shared/coach.ts';
 import { ingredientInsights, matchesIngredient } from '../../../shared/ingredient-intelligence.ts';
 import { nutrientKnowledge } from '../../../shared/nutrient-knowledge.ts';
@@ -14,10 +15,10 @@ import type { ComparisonProduct } from '../comparison/store.ts';
 import { aggregate, datesInRange, nutrientContribution, shiftDay, targetInsight, trends } from '../nutrition/analytics.ts';
 import { calendarDate, localDay, profileEntries } from '../nutrition/store.ts';
 import type { Diary } from '../nutrition/store.ts';
-import { matchProfileAllergens } from '../profiles/allergen-match.ts';
+import { allergenReferences, matchProfileAllergens } from '../profiles/allergen-match.ts';
 import type { ManualAmount } from '../profiles/match-score.ts';
 import { explainCriterion, foodLensMatch } from '../profiles/match-score.ts';
-import { goalLabels } from '../profiles/profiles.ts';
+import { allergyLabels, goalLabels } from '../profiles/profiles.ts';
 import type { NutritionProfile } from '../profiles/profiles.ts';
 
 type Quote = { photo?: number; evidence: string };
@@ -42,23 +43,16 @@ const productName = ({ result }: Candidate) => productIdentity(result).name;
 const sourceFor = (product: Candidate): Source[] => product.source
   ? [{ title: 'Open Food Facts catalogue record', url: product.source.url }] : [];
 const labelSource = (product: ComparisonProduct) => product.source ? 'Open Food Facts catalogue data' : 'Package analysis';
-const nameRules: [RegExp, string][] = [
-  [/\badded[ -]sugars?\b/i, 'added_sugars'], [/\b(?:total )?sugars?\b/i, 'sugars'],
-  [/\b(?:fibre|fiber)\b/i, 'fibre'], [/\bproteins?\b/i, 'protein'], [/\b(?:sodium|salt)\b/i, 'sodium'],
-  [/\bsaturated fat\b/i, 'saturated_fat'], [/\btrans fat\b/i, 'trans_fat'], [/\b(?:total )?fat\b/i, 'fat'],
-  [/\b(?:calories|energy|kcal)\b/i, 'energy'], [/\b(?:carbs?|carbohydrates?)\b/i, 'carbohydrates'],
-  [/\bcalcium\b/i, 'calcium'], [/\biron\b/i, 'iron'], [/\bmagnesium\b/i, 'magnesium'], [/\bpotassium\b/i, 'potassium'],
-  [/\bcholesterol\b/i, 'cholesterol'], [/\bvitamin\s+([a-z]\d*)\b/i, 'vitamin'],
-];
-export function queryNutrient(question: string) {
-  const entry = nameRules.find(([pattern]) => pattern.test(question));
-  return entry?.[1] === 'vitamin' ? 'vitamin_' + question.match(entry[0])?.[1]?.toLowerCase() : entry?.[1];
-}
-function chooseRows<T extends { id?: string | null; name: string }>(rows: T[], question: string) {
-  const id = queryNutrient(question);
-  if (id) return rows.filter((row) => row.id === id);
-  const named = rows.filter(({ name }) => name.length >= 3 && normalized(question).includes(normalized(name)));
-  return named.length ? named : rows;
+function chooseRows<T extends { id?: string | null; name: string; originalName?: string }>(rows: T[], question: string) {
+  const {specific,reference}=nutrientQuestion(question);
+  if (!specific) return rows;
+  if (!reference) return [];
+  return rows.filter((row)=>{
+    if (row.id===reference.id) return true;
+    const names=[row.name,row.originalName].filter((name):name is string=>!!name);
+    return names.some((name)=>normalized(name)===normalized(reference.name)
+      || nutrientReferences(name).some(({id})=>id===reference.id));
+  });
 }
 const range = (min: number, max: number, unit: string, openMin = false, openMax = false) => min === max
   ? `${amount(min)} ${unit}` : max === Infinity ? `${openMin ? '>' : '≥'}${amount(min)} ${unit}`
@@ -72,6 +66,8 @@ function safety(product: ComparisonProduct, profile?: NutritionProfile) {
     ...warnings.slice(0, 10).map(({field,value}) => `${field === 'declared_allergens' ? 'Declared allergens' : field === 'precautionary_allergens' ? 'Possible cross-contact' : 'Manufacturer warning'} — ${value}`),
     ...(match?.declared.length || match?.ingredients.length ? ['Matches an allergy selected in this profile. A nutrition score cannot override this warning.'] : []),
     ...(match?.precautionary.length ? ['Possible cross-contact matches a selected allergy.'] : []),
+    ...(profile?.allergies.length && (match?.incomplete || match?.missing.length || match?.uncertain.length)
+      ? ['The available allergen declaration or ingredient information is incomplete. Check the original package.'] : []),
     'The available information cannot establish that a product is allergy-safe.',
   ];
 }
@@ -84,18 +80,41 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
   switch (tool) {
     case 'product': {
       if (!result || !product) return { answer: 'Choose a scanned or saved product so I know which label to read.', route: '/history' };
-      const summary = buildSummary(result, goals);
+      const allergies = allergenReferences(question);
+      if (allergies.length && /\b(?:allergens?|allergy|contain|traces?)\b|एलर्जी|એલર્જી/u.test(question.toLowerCase())
+        && !nutrientReferences(question).length) {
+        const label = matchProfileAllergens(allergies,result.readings);
+        const direct = [...label.declared,...label.ingredients];
+        const hits = [...direct,...label.precautionary,...label.uncertain,...label.absenceClaims];
+        const names = (items: typeof hits) => [...new Set(items.map(({allergy})=>allergyLabels[allergy]))].join(', ');
+        return {...scope,
+          answer: direct.length ? `The available label explicitly names ${names(direct)} or a related ingredient.`
+            : label.precautionary.length ? `The label indicates possible cross-contact with ${names(label.precautionary)}.`
+            : 'The available label evidence does not establish whether the requested allergen is present.',
+          facts: [...(label.precautionary.length && direct.length ? [`Possible cross-contact: ${names(label.precautionary)}.`] : []),
+            ...(label.absenceClaims.length ? ['The label includes an absence claim that needs verification.'] : []),
+            ...safety(product,profile)],
+          evidence: [...hits.flatMap(({sources})=>sources),...label.unresolved],
+          limitation: labelSource(product),
+        };
+      }
+      const lookup = nutrientQuestion(question);
+      if (lookup.specific && !lookup.reference) return {...scope,answer:'Which nutrient amount would you like to check? Give one name from the label.'};
+      const summary = lookup.specific ? undefined : buildSummary(result, goals);
       const nutrients = chooseRows(result.nutrients.map((row) => ({ ...row, name: row.normalizedName ?? row.originalName })), question)
         .filter(({ value }) => value !== null).slice(0, 10);
-      const lookingForAmount = !!queryNutrient(question) || /how much|amount of/i.test(question);
+      const wanted=lookup.reference?.name;
+      const disputes=wanted ? chooseRows(result.nutrientConflicts.flatMap(({sources})=>sources)
+        .map((row)=>({...row,name:row.normalizedName??row.originalName})),question) : [];
       const importantWarnings = safety(product, profile);
       const warnings = result.readings.filter(({field}) => ['declared_allergens','precautionary_allergens','warnings'].includes(field));
-      return { ...scope, answer: lookingForAmount
-        ? nutrients.length ? `Here are the readable amounts for ${productName(product)}.` : 'A reliable amount for that nutrient is unavailable.'
-        : `${summary.verdict}. ${summary.overview}`, facts: [
+      return { ...scope, answer: summary ? `${summary.verdict}. ${summary.overview}`
+        : nutrients.length ? `Here are the readable amounts for ${productName(product)}.`
+        : `The amount of ${wanted} is unavailable. ${disputes.length
+          ? 'The available label readings conflict.' : 'The selected evidence has no readable amount for this nutrient.'}`, facts: [
         ...importantWarnings, ...nutrients.map((item) => `${item.name}: ${item.operator === '=' ? '' : item.operator ?? ''}${amount(item.value!)} ${item.unit ?? ''} · ${item.basis}`),
-        ...(!lookingForAmount ? summary.points.slice(0, 3).map(({text}) => text) : []),
-      ], evidence: [...warnings, ...nutrients], limitation: labelSource(product) };
+        ...(summary?.points.slice(0, 3).map(({text}) => text) ?? []),
+      ], evidence: [...warnings, ...nutrients, ...disputes], limitation: labelSource(product) };
     }
     case 'match': {
       if (!product || !result || !profile) return { answer: 'Choose one product and one nutrition profile to explain its Match Score.', route: '/profile' };
@@ -250,6 +269,8 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
       if (!entries.length) return { answer: 'There are no food entries for the selected profile in this period. Intake is unknown.', route: '/nutrition' };
       const logged = new Set(entries.map(({day}) => day)).size;
       const aggregateRows = aggregate(diary,entries).nutrients;
+      const lookup=nutrientQuestion(question);
+      if (lookup.specific && !lookup.reference) return {answer:'Which nutrient amount would you like to check? Give one nutrient name.',route:'/nutrition'};
       const rows = chooseRows(aggregateRows,question).slice(0,8);
       const missingAsked = /missing|unavailable|incomplete/i.test(question);
       const facts = rows.flatMap((row) => {
@@ -274,7 +295,7 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
           facts.push(`${item.day}: ${row ? range(row.minimum,row.maximum,row.unit,row.openMin,row.openMax) : 'amount missing'}.`);
         }
       }
-      return { answer: `${rows.length ? 'Recorded nutrition' : 'The requested nutrient was unavailable'} · ${logged} of ${dates.length} days logged.`,
+      return { answer: `${rows.length ? 'Recorded nutrition' : `${lookup.reference?.name ?? 'The requested nutrient'} was unavailable`} · ${logged} of ${dates.length} days logged.`,
         facts, route: '/nutrition', evidence: rows.flatMap(({contributions}) => contributions.slice(0,2).flatMap(({value})=>value.sources)),
         limitation: 'Totals include supported contributions from logged foods. Missing label readings and unlogged meals or days are unknown.' };
     }
