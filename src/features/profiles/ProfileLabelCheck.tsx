@@ -1,6 +1,6 @@
 import { AskCoach } from '../coach/handoff';
 import type { SuccessfulScan } from '../comparison/store';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ManualAmount } from './match-score';
 import { UserRound } from 'lucide-react';
 import type { LabelResult } from '../../../shared/result-view';
@@ -12,6 +12,7 @@ import { MatchScore } from './MatchScore';
 export function ProfileLabelCheck({ result, limited = false, scan }: { result: LabelResult; limited?: boolean; scan?: SuccessfulScan }) {
   const { activeProfile } = useProfiles();
   const [manual, setManual] = useState<ManualAmount[]>([]);
+  useEffect(() => { setManual([]); }, [result.nutrients, result.nutrientConflicts]);
   if (!activeProfile) return null;
   const notes = profileLabelNotes(activeProfile, result.readings, result.nutrients);
 

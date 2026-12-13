@@ -11,6 +11,7 @@ const sugar = { title: 'WHO guideline on sugars intake (2015)', url: 'https://ww
 const trans = { title: 'WHO trans fat fact sheet', url: 'https://www.who.int/news-room/fact-sheets/detail/trans-fat/', reviewed: '2026-12-06' };
 const maida = { title: 'FSSAI refined wheat flour standard', url: 'https://www.fssai.gov.in/upload/uploadfiles/files/Compendium_Food_Additives_Regulations_21_10_2022.pdf#page=205', reviewed: '2026-12-06' };
 const grains = { title: 'MedlinePlus on whole and refined grains', url: 'https://medlineplus.gov/ency/article/002093.htm', reviewed: '2026-12-06' };
+const allergy = { title: 'FDA food allergy label guidance', url: 'https://www.fda.gov/consumers/consumer-updates/have-food-allergies-read-label', reviewed: '2026-12-06' };
 const colours = { title: 'FDA questions and answers on colour additives', url: 'https://www.fda.gov/food/color-additives-information-consumers/color-additives-questions-and-answers-consumers', reviewed: '2026-12-06' };
 const sodiumGuide = { ...codex, title: 'WHO sodium reduction fact sheet', url: 'https://www.who.int/news-room/fact-sheets/detail/sodium-reduction' };
 const redThree = { ...codex, title: 'FDA on FD&C Red No. 3', url: 'https://www.fda.gov/industry/color-additives/fdc-red-no-3' };
@@ -122,13 +123,12 @@ for (const [code, evidence] of Object.entries(additiveEvidence)) {
   const identity = codes[code];
   if (identity) codes[code] = { ...identity, ...evidence };
 }
-const allergy = { ...fda, title: 'FDA food allergy label guidance', url: 'https://www.fda.gov/consumers/consumer-updates/have-food-allergies-read-label' };
 const dairyPermeate = { ...codex, title: 'Codex dairy permeate powder standard', url: 'https://www.fao.org/fao-who-codexalimentarius/sh-proxy/en/?lnk=1&url=https%253A%252F%252Fworkspace.fao.org%252Fsites%252Fcodex%252FStandards%252FCXS%2B331-2017%252FCXS_331e.pdf' };
 const chocolate = { ...maida, title: 'FSSAI chocolate and milk-solids standard', url: 'https://fssai.gov.in/upload/uploadfiles/files/Compendium_Food_Additives_Regulations_08_09_2020-compressed.pdf#page=339' };
 const healthyDiet = { ...sugar, title: 'WHO healthy diet guidance', url: 'https://www.who.int/news-room/fact-sheets/detail/healthy-diet' };
 const starch = { ...fda, title: 'US food standard for maltodextrin', url: 'https://www.govinfo.gov/content/pkg/CFR-2025-title21-vol3/xhtml/CFR-2025-title21-vol3-sec184-1444.html' };
 const commonIngredients: [RegExp, Info][] = [
-  [/\bmilk solids?(?: non fat)?\b/i, { ...additive('Milk solids', 'Dairy ingredient', 'Concentrated milk ingredients add body and dairy flavour.',
+  [/\bmilk solids?(?: non fat)?\b|दुग्ध ठोस|દૂધના ઘન/iu, { ...additive('Milk solids', 'Dairy ingredient', 'Concentrated milk ingredients add body and dairy flavour.',
     'Contains milk-derived ingredients. The term alone does not show how much milk protein, lactose or fat the food contains.',
     'Possible sensitivity concern', 'People with milk allergy or who limit lactose.', [chocolate, allergy]),
     highlight: 'The ingredients list milk solids. Check the package’s milk declaration if you avoid dairy.' }],
@@ -152,6 +152,10 @@ const commonIngredients: [RegExp, Info][] = [
       /Palm|Coconut/.test(name) ? 'This oil is relatively high in saturated fat. Check the product’s saturated fat per portion.' : 'Use the nutrition table to check total and saturated fat. A list of oils does not show each oil’s contribution.',
       'Nutritional consideration', name === 'Peanut' ? 'People with peanut allergy should check the package and manufacturer’s information.' : 'People comparing fat or energy per portion.', [healthyDiet]),
   ]),
+  [/\b(?:(?:refined\s+)?(?:edible\s+)?vegetable\s+(?:oils?|fats?)|(?:refined\s+)?edible\s+(?:oils?|fats?)|interesterified\s+vegetable\s+(?:oils?|fats?))\b|खाद्य\s*तेल|વનસ્પતિ\s*તેલ|ખાદ્ય\s*તેલ/iu, additive('Edible oil', 'Cooking fat',
+    'Provides fat and energy and contributes to texture and mouthfeel.',
+    'A generic edible or vegetable oil declaration does not establish which specific oil was used or its fatty-acid profile (saturated vs. unsaturated fat). Check the nutrition table for saturated and trans fat.',
+    'Nutritional consideration', 'People comparing fat, saturated fat, or energy per portion.', [healthyDiet])],
   [/\b(?:cocoa butter|milk fat|butter oil|ghee|butter|shortening)\b/i, additive('Food fat', 'Fat ingredient', 'Gives foods body, texture and flavour.',
     'The saturated fat contribution depends on the type and amount. Check the nutrition table.', 'Nutritional consideration',
     'People comparing saturated fat. Check the original ingredient for its source.', [healthyDiet])],
@@ -171,35 +175,62 @@ const commonIngredients: [RegExp, Info][] = [
     'This is a general declaration. The specific minerals or quantities may not be declared.',
     'Nutritional consideration', 'People tracking a particular mineral need its own amount.',
     [{ ...fda, title: 'FDA vitamins and minerals reference', url: 'https://www.fda.gov/food/nutrition-facts-label/daily-value-nutrition-and-supplement-facts-labels' }])],
-  [/^(?:(?:sea|table) )?salt(?:\s|$)/i, additive('Salt', 'Seasoning', 'Adds flavour and can help preserve food.',
+  [/\b(?:(?:sea|table|common)\s+)?salt\b|नमक|મીઠું/iu, additive('Salt', 'Seasoning', 'Adds flavour and can help preserve food.',
     'Salt is one source of sodium. Compare the total sodium on the nutrition table.', 'Nutritional consideration',
     'People limiting sodium.', [sodiumGuide])],
-  [/^(?:whole (?:grain )?(?:wheat|oats?)|rolled oats|oat flakes)(?:\s|$)/i, additive('Whole-grain ingredient', 'Whole grain',
-    'Adds texture and body.', 'Whole grains keep the bran and germ. Check the nutrition table for the actual fibre amount.',
-    'Nutritional consideration', 'People who need to avoid a particular grain should check its name and allergen declaration.', [grains])],
-  [/^(?:(?:skimmed?|whole|nonfat) )?milk powder(?:\s|$)/i, additive('Milk powder', 'Dairy ingredient',
+  [/\b(?:whole\s+(?:grain\s+)?(?:wheat|oats?)|rolled oats|oat flakes|whole\s+wheat\s+flour)\b/i, additive('Whole-grain ingredient', 'Whole grain',
+    'Adds texture, body, and natural grain nutrients.', 'Whole grains keep the bran and germ. Check the nutrition table for the actual fibre amount.',
+    'Nutritional consideration', 'People who need to avoid a particular grain should check its name and allergen declaration.', [grains, allergy])],
+  [/\b(?:refined wheat flour|maida)\b|मैदा|મેંદો|મૈદા/iu, refined],
+  [/\bwheat\s+flour\b|गेहूँ\s+का\s+आटा|ઘઉંનો\s+લોટ/iu, { ...additive('Wheat flour', 'Grain ingredient',
+    'Provides carbohydrate structure, texture, and modest protein.',
+    'Wheat flour is a wheat and gluten-containing grain ingredient. Unless labelled whole wheat, the fibre contribution can vary—check the nutrition table.',
+    'Possible sensitivity concern', 'People with wheat allergy or celiac disease.', [grains, allergy]) }],
+  [/\b(?:malted\s+barley|barley\s+malt(?:ed)?(?:\s+extract)?)\b/i, { ...additive('Malted barley', 'Malted grain',
+    'Germinated and dried barley used for malt flavour, colour, and enzymatic activity.',
+    'Malted barley comes from barley and contains gluten. Check the nutrition table for sugars and carbohydrates.',
+    'Possible sensitivity concern', 'People avoiding barley or gluten.', [grains, allergy]) }],
+  [/\b(?:wheat\s+malt|malted\s+wheat)\b/i, { ...additive('Wheat malt', 'Malted grain',
+    'Germinated and dried wheat grain used for malt flavour, colour, and texture.',
+    'Wheat malt is derived from wheat and contains wheat allergens and gluten.',
+    'Possible sensitivity concern', 'People with wheat allergy or avoiding gluten.', [grains, allergy]) }],
+  [/\bcereal\s+extracts?\b/i, { ...additive('Cereal extract', 'Cereal ingredient',
+    'A concentrated grain extract used for malt flavour, colour, and sweetness.',
+    'Cereal extract may come from barley, wheat, or other grains. Check any bracketed constituent list for wheat or gluten sources and the nutrition table for sugars.',
+    'Nutritional consideration', 'People avoiding wheat, barley, or gluten, and those checking sugars.', [grains, allergy]) }],
+  [/\bbarley\b|जौ|જવ/iu, { ...additive('Barley', 'Grain ingredient',
+    'A cereal grain that contributes carbohydrates, starch, and flavour.',
+    'Barley contains gluten. Check the nutrition table for dietary fibre and carbohydrates.',
+    'Possible sensitivity concern', 'People avoiding gluten or barley.', [grains, allergy]) }],
+  [/^(?:(?:skimmed?|whole|nonfat)\s+)?milk\s+powder(?:\s|$)/i, additive('Milk powder', 'Dairy ingredient',
     'Adds milk solids and can give a richer texture.', 'This is a milk ingredient. Use the package’s allergen declaration and nutrition table.',
     'Possible sensitivity concern', 'People with milk allergy.',
-    [{...fda, title: 'FDA food allergy label guidance', url: 'https://www.fda.gov/consumers/consumer-updates/have-food-allergies-read-label'}])],
+    [allergy])],
+  [/^(?:water|purified water)\b|पानी|પાણી/iu, additive('Water', 'Base ingredient',
+    'Hydrates dry ingredients and provides moisture and volume.',
+    'Water adds no calories, fat, sugar, or sodium.', low, 'No special restriction from water alone.', [fda])],
 ];
 const knownNames: [RegExp, Info][] = [
   ...commonIngredients,
   [/\b(?:tartrazine|yellow (?:no\.? )?5)\b/i, codes['102']!], [/\bsodium benzoate\b/i, benzoate],
   [/\bpotassium sorbate\b/i, potassiumSorbate], [/\blecithin\b/i, lecithin], [/\bcitric acid\b/i, citric],
   [/\bxanthan gum\b/i, xanthan], [/\bsodium (?:bi|hydrogen )carbonate\b/i, carbonate],
-  [/\b(?:aspartame)\b/i, aspartame], [/\bsucralose\b/i, sucralose],
+  [/\b(?:aspartame)\b/i, aspartame], [/\bsucralose\b/i, sucralose], [/\bacesulfame(?:\s+potassium|\s+k)?\b/i, codes['950']!],
   [/\bfully hydrogenated\b/i, fullyHydrogenated], [/\bpartially hydrogenated\b/i, partlyHydrogenated], [/(?<!non[- ])\bhydrogenated\b/i, hydrogenated],
-  [/\b(?:refined wheat flour|maida)\b/i, refined],
-  [/^(?:sugar|cane sugar|added sugars?|sucrose|dextrose|glucose(?: syrup)?|corn syrup|invert sugar(?: syrup)?|fructose|honey|jaggery)(?:\s|\(|$)/i, addedSugar],
+  [/^(?:sugar|cane sugar|brown sugar|added sugars?|sucrose|dextrose|glucose(?: syrup)?|corn syrup|invert(?:ed)? sugar(?: syrup)?|fructose|honey|jaggery)(?:\s|\(|$)|^(?:चीनी|शक्कर|खાંડ|ગોળ)(?:\s|\(|$)/iu, addedSugar],
 ];
 const classes: [RegExp, string, string][] = [
   [/\bglazing agents?\b/i, 'Glazing agent', purposes['Glazing agent']!],
+  [/\braising agents?\b/i, 'Raising agent', purposes['Raising agent']!],
   [/\bcolou?rs?\b/i, 'Colour', 'Adds or restores colour.'],
   [/\bpreservatives?\b/i, 'Preservative', 'Helps slow spoilage.'],
   [/\bsweeteners?\b/i, 'Sweetener', 'Adds sweetness.'],
   [/\bemulsifiers?\b/i, 'Emulsifier', 'Helps ingredients stay mixed.'],
   [/\bstabili[sz]ers?\b/i, 'Stabilizer', 'Helps maintain texture.'],
-  [/\bflavou?r(?:ings?|s)\b/i, 'Flavouring agent', 'Adds or changes flavour.'],
+  [/\bthickeners?\b/i, 'Thickener', purposes['Thickener']!],
+  [/\bacidity regulators?\b/i, 'Acidity regulator', purposes['Acidity regulator']!],
+  [/\bantioxidants?\b/i, 'Antioxidant', purposes['Antioxidant']!],
+  [/\bflavou?r(?:\s*enhancers?|ings?|s)\b/i, 'Flavouring agent', 'Adds or changes flavour.'],
 ];
 
 function ingredientParts(value: string) {
@@ -219,6 +250,37 @@ function ingredientParts(value: string) {
   return parts.map((entry) => entry.trim().replace(/^ingredients?\s*:\s*/i, '')).filter(Boolean);
 }
 
+function findBracketGroup(name: string) {
+  for (let start = 0; start < name.length; start++) {
+    const open = name.charAt(start);
+    if (open !== '(' && open !== '[') continue;
+    let depth = 0;
+    let end = -1;
+    for (let index = start; index < name.length; index++) {
+      const ch = name.charAt(index);
+      if (ch === '(' || ch === '[') depth++;
+      if (ch === ')' || ch === ']') {
+        depth--;
+        if (depth === 0) { end = index; break; }
+      }
+    }
+    if (end <= start) continue;
+    const inner = name.slice(start + 1, end).trim();
+    if (/[,;]/.test(inner) && /[\p{L}\d]{2}/u.test(inner)) {
+      return { prefix: name.slice(0, start).trim(), inner, start, end };
+    }
+    start = end;
+  }
+}
+
+function resolveKnown(clean: string) {
+  const text = normalized(clean);
+  const identity = additiveIdentities.find(([, name, , ...aliases]) => [name, ...aliases].some((term) =>
+    ` ${text} `.includes(` ${normalized(term)} `)));
+  const named = knownNames.find(([pattern]) => pattern.test(clean))?.[1] ?? (identity && codes[identity[0]]);
+  return { identity, named };
+}
+
 export type IngredientInsight = {
   printed: string; code?: string; info?: Info; sources: { photo: number; evidence: string }[];
 };
@@ -227,38 +289,38 @@ export function ingredientInsights(readings: Reading[]): IngredientInsight[] {
   const found = new Map<string, IngredientInsight>();
   for (const reading of readings) {
     if (reading.field !== 'ingredients' && reading.field !== 'additives') continue;
-    const parts = ingredientParts(reading.value).map((printed) => ({ printed, name: printed }));
+    const parts = ingredientParts(reading.value).map((printed) => ({ printed, name: printed, classContext: false }));
     for (let index = 0; index < parts.length && index < 200; index++) {
-      const { printed, name } = parts[index]!;
-      const opening = name.search(/[([]/);
-      const group = opening >= 0 ? name.slice(opening + 1).replace(/[)\]]\s*[.)]?$/, '') : '';
-      const split = /[,;]/.test(group) && /[a-z]{3}/i.test(group) && !classes.some(([pattern]) => pattern.test(name.slice(0, opening)))
-        ? ingredientParts(group) : [];
+      const { printed, name, classContext } = parts[index]!;
+      const group = findBracketGroup(name);
+      const split = group ? ingredientParts(group.inner) : [];
       if (split.length > 1) {
-        parts.splice(index + 1, 0, ...split.map((name) => ({ printed: name, name })));
-        continue;
+        const prefixClean = group!.prefix.replace(/\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?/g, ' ').trim();
+        const isClass = classes.some(([pattern]) => pattern.test(prefixClean));
+        const parentKnown = !isClass && prefixClean && resolveKnown(prefixClean).named;
+        parts.splice(index + 1, 0, ...split.map((entry) => ({ printed: entry, name: entry, classContext: isClass })));
+        if (!parentKnown) continue;
       }
       const category = classes.find(([pattern]) => pattern.test(printed));
       const tokens = [...printed.matchAll(/(?:^|[\s([,;:/&])((?:INS\s*[-:]?\s*|E\s*[-:]?\s*)?)(\d{3,4}[a-z]?(?:\s*\([ivx]+\)|[ivx]+)?)(?=\s*(?:[)\].,;:/&]|$|(?:and\s*|INS\s*|E\s*)?\d{3,4}))/gi)];
       const identified = tokens.flatMap((match) => {
         const token = match[2]!;
         const code = token.toLowerCase().replace(/[\s()]/g, '');
-        const hasCodeContext = reading.field === 'additives' || category || /\b(?:additives?|ins)\b/i.test(printed)
-          || /^(?:\s*[,;/()]?\s*\d{3,4}[a-z]?\s*)+$/i.test(printed);
+        const hasCodeContext = reading.field === 'additives' || classContext || !!category || /\b(?:additives?|ins)\b/i.test(printed)
+          || /^(?:\s*[,;/()]?\s*\d{3,4}[a-z]?(?:\s*\([ivx]+\))?\s*)+$/i.test(printed);
         return match[1] || hasCodeContext ? [{ printed: `${match[1]}${token}`, code, info: codes[code] }] : [];
       });
-      const clean = printed.replace(/\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?/g, " ").trim();
-      const text = normalized(clean);
-      const identity = additiveIdentities.find(([, name, , ...aliases]) => [name, ...aliases].some((term) =>
-        ` ${text} `.includes(` ${normalized(term)} `)));
-      const named = knownNames.find(([pattern]) => pattern.test(clean))?.[1] ?? (identity && codes[identity[0]]);
+      const targetText = group && !classes.some(([p]) => p.test(group.prefix)) ? group.prefix : printed;
+      const clean = targetText.replace(/\(?\s*\d+(?:[.,]\d+)?\s*%\s*\)?/g, ' ').trim();
+      const { identity, named } = resolveKnown(clean);
       const fallback: Info | undefined = named ?? (category ? {
         name: category[1], category: category[1], purpose: category[2], concern: 'Evidence uncertain',
         consideration: 'The label gives a category without identifying the specific ingredient or the amount.',
         caution: 'People avoiding a specific additive should check the original package for its name.',
         references: [fda], status: 'Ingredient class only',
       } : undefined);
-      for (const entry of identified.length ? identified : [{ printed, code: identity?.[0], info: fallback }]) {
+      const displayPrinted = group && named ? group.prefix : printed;
+      for (const entry of identified.length ? identified : [{ printed: displayPrinted, code: identity?.[0], info: fallback }]) {
         const key = normalized(entry.info?.name ?? entry.printed);
         const item = found.get(key) ?? { ...entry, sources: [] };
         if (!item.code && entry.code) { item.code = entry.code; item.printed = entry.printed; }

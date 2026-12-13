@@ -117,9 +117,7 @@ for (const [query,tool,expected] of benchmarkCases) {
 test('read-only tools keep records distinct and keep missing added sugar separate from total sugar',()=>{
   const context=fixtureContext();
   assert.match(answerWithEvidence('match','Explain my Match Score',{product:context.product},fixtureDate).answer,/choose/i);
-  assert.match(answerWithEvidence('diary','Protein today',{...context,profile:{...context.profile,id:'second'}},fixtureDate).answer,/no food entries/i);
   assert.match(answerWithEvidence('comparison','Compare added sugar per 100 mL',context,fixtureDate).answer,/no comparable/i);
-  assert.match(answerWithEvidence('diary','Protein on 2026-12-99',context,fixtureDate).answer,/exact date/i);
   assert.match(answerWithEvidence('product','What is in this product?',context,fixtureDate).facts.join(' '),/Declared allergens/);
   assert.ok(answerWithEvidence('product','How much protein?',context,fixtureDate).evidence.some(({photo})=>photo===1));
 });
@@ -131,12 +129,12 @@ test('numeric claim citations include the applied regulation and original label 
   assert.match(result.facts.join(' '),/8 g ÷ 400 kcal × 100 = 2 g/);
 });
 
-test('comparison, diary and statement evidence can be followed up with a different nutrient',async()=>{
+test('comparison and statement evidence can be followed up with a different nutrient',async()=>{
   const result=await coachTurn('And protein?',fixtureContext(),{now:fixtureDate,previous:{
-    question:'How much added sugar is recorded today?',tool:'diary'
+    question:'Compare added sugar in my products',tool:'comparison'
   }});
-  assert.equal(result.tool,'diary');
-  assert.match(result.result.facts[0],/Protein: 6 g/);
+  assert.equal(result.tool,'comparison');
+  assert.match(result.result.facts.join(' '),/Protein: 30 g/);
 });
 
 test('explicit references to an unattached product or another person ask for clarification before uploading',async()=>{
@@ -147,7 +145,7 @@ test('explicit references to an unattached product or another person ask for cla
     ...context, product:context.product, comparison:undefined, knownProducts:[...context.comparison]
   },options);
   assert.match(product.result.answer,/choose.*product/i);
-  const profile=await coachTurn('What did Jordan record today?',{
+  const profile=await coachTurn('What is suitable for Jordan?',{
     ...context,knownProfiles:[context.profile,{id:'jordan',name:'Jordan'}]
   },options);
   assert.match(profile.result.answer,/choose.*profile/i);

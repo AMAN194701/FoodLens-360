@@ -6,12 +6,6 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 function validCollections(kind:Group,raw:unknown,normalized:Record<string,unknown>) {
   const data=asRecord(raw);
   const sameCount=(a:unknown,b:unknown)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length;
-  if (kind==='nutrition') {
-    const covers=(a:unknown,b:unknown)=>Object.keys(asRecord(a)??{}).every((key)=>Object.hasOwn(asRecord(b)??{},key));
-    return sameCount(data?.entries,normalized.entries) && covers(data?.snapshots,normalized.snapshots)
-      && covers(data?.targets,normalized.targets) && Object.entries(asRecord(data?.targets)??{})
-        .every(([key,value])=>sameCount(value,asRecord(normalized.targets)?.[key]));
-  }
   if (kind==='profiles') return sameCount(data?.profiles,normalized.profiles);
   if (kind==='history') return sameCount(data?.entries,normalized.entries);
   const group=kind==='comparisons'?'savedComparisons':'savedPlans';

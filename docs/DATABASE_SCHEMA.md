@@ -27,11 +27,11 @@ erDiagram
 | `household_profiles` | Independent profile records with stable client IDs and schema versions. Images are excluded. |
 | `saved_product_analyses`, `scan_history` | Attributed extraction snapshots and chronological scan metadata. The history row can retain an archived marketing-claim assessment and ruleset version. |
 | `saved_comparisons` | An active comparison plus up to eight named snapshots, with a stored basis and up to four source-attributed products each. |
-| `saved_grocery_baskets`, `grocery_basket_items` | Active basket, up to four named plans, budgets and household assignments, structured product selections and whole-pack quantities. |
+| `saved_grocery_baskets`, `grocery_basket_items` | **Retired with the Smart Grocery Basket feature.** Tables and migrations are unchanged; existing rows are retained untouched and ignored by the app. No destructive migration was performed. |
 | `user_preferences` | Explicitly synced appearance preferences. |
 | `sync_metadata` | One monotonic revision per owner and dataset, with creation and update timestamps. |
 
-Foreign keys and indexes handle identity, ownership, active-profile integrity, basket parentage and scan history. Analyses, ingredient arrays and dynamic nutrient readings stay in versioned JSONB. Comparison and basket product snapshots retain the exact evidence behind a saved shopping decision, even when an analysis is later removed from scan history. These snapshots include source provenance and purchase price where entered. Current Match Scores and basket proposals are recalculated rather than stored as permanent verdicts. Source photos are excluded. Phase 10 adds an independent nutrition dataset for actual consumption.
+Foreign keys and indexes handle identity, ownership, active-profile integrity, retired basket-table parentage and scan history. Analyses, ingredient arrays and dynamic nutrient readings stay in versioned JSONB. Comparison product snapshots retain the exact evidence behind a saved comparison, even when an analysis is later removed from scan history. These snapshots include source provenance and purchase price where entered. Current Match Scores are recalculated rather than stored as permanent verdicts. Source photos are excluded. Phase 10 adds an independent nutrition dataset for actual consumption.
 
 ## Access model
 

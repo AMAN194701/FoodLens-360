@@ -1,5 +1,4 @@
 import { useLanguage } from '../features/i18n/LanguageProvider';
-import { LogAction } from '../features/nutrition/LogAction';
 import { HistoryAction } from '../features/cloud/HistoryActions';
 import { useAuth } from '../features/cloud/AuthProvider';
 import { comparisonBasisKey } from '../features/cloud/datasets';
@@ -7,14 +6,14 @@ import { workspaceKey } from '../features/cloud/policy';
 import { savedPreference,savePreference } from '../components/appearance';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Package, Plus } from 'lucide-react';
-import { PageHeading, Panel } from '../components/ui';
+import { Package, Plus, Scale } from 'lucide-react';
+import { EmptyState, PageHeading, Panel, StatusPill } from '../components/ui';
 import { Select } from '../components/Select';
-import { ClaimComparison } from '../features/claims/ClaimVerification';
-import { AddToBasket } from '../features/basket/AddToBasket';
 import { CapturePanel } from '../features/scanner/CapturePanel';
 import { ProfileSelector } from '../features/profiles/ProfileSelector';
+import { AskCoach } from '../features/coach/handoff';
 import { useProfiles } from '../features/profiles/ProfileProvider';
+import { foodLensMatch } from '../features/profiles/match-score';
 import { useComparison } from '../features/comparison/ComparisonProvider';
 import { SaveForComparison } from '../features/comparison/SaveForComparison';
 import { comparisonBases, comparisonPrice, productIdentity } from '../features/comparison/compare';
@@ -42,57 +41,90 @@ export function Comparison() {
   const basis = chosen && options.includes(chosen) ? chosen : options[0];
 
   return <>
-    <PageHeading title={uiText("Product Comparison")}>{uiText("Compare two to four packaged foods using scanned labels and attributed catalogue records.")}</PageHeading>
+    <PageHeading
+      title={uiText("Product Comparison")}
+      actions={<>
+        <button className="button primary" type="button" disabled={!!editor || products.length >= maxProducts} onClick={() => setEditor({})}>
+          <Plus size={18} aria-hidden="true" /> Add product
+        </button>
+        {!!products.length && <button className="button secondary" type="button" onClick={() => { change({type:'clear'}); setEditor(undefined); setEditingPrice(undefined); }}>{uiText("Clear comparison")}</button>}
+      </>}
+    >
+      {uiText("Compare nutrition, ingredients, safety alerts, and price across up to four packaged products.")}
+    </PageHeading>
     <Panel className="comparison-panel">
       <div className="comparison-toolbar">
         <ProfileSelector manageLink />
-        <div className="flex flex-wrap gap-2">
-          <button className="button primary" type="button" disabled={!!editor || products.length >= maxProducts} onClick={() => setEditor({})}>
-            <Plus size={18} aria-hidden="true" /> Add product
-          </button>
-          {!!products.length && <button className="button secondary" type="button" onClick={() => { change({type:'clear'}); setEditor(undefined); setEditingPrice(undefined); }}>{uiText("Clear comparison")}</button>}
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusPill tone={products.length >= 2 ? 'good' : 'neutral'}>{products.length} of {maxProducts} products</StatusPill>
+          <Link to="/scanner" className="text-link text-sm">{uiText("Open Food Scanner")}</Link>
         </div>
       </div>
-      <p className="muted mt-2">{products.length} of {maxProducts} products saved in this browser. Use the front of each pack as its first photo. You can also add a result from the <Link to="/scanner" className="text-link">{uiText("Food Scanner")}</Link>.</p>
-      {storageUnavailable && <p role="status">{uiText("Browser storage is unavailable. The last saved comparison is still shown when available.")}</p>}
+      {storageUnavailable && <p role="status" className="muted mt-2">{uiText("Browser storage is unavailable. The last saved comparison is still shown when available.")}</p>}
     </Panel>
-    {editor && <section className="comparison-panel" aria-label="Scan a product for comparison">
+    {editor && <Panel className="comparison-panel"><section aria-label="Scan a product for comparison">
       <div className="comparison-toolbar mb-3"><h2>{editor.replace ? 'Scan a replacement' : 'Scan a product'}</h2>
         <button className="button secondary" type="button" onClick={() => setEditor(undefined)}>Close scan</button></div>
       <CapturePanel showProfile={false} scanAction={(scan, files) => <SaveForComparison scan={scan} files={files} replace={editor.replace} onSaved={() => setEditor(undefined)} />} />
-    </section>}
+    </section></Panel>}
     {!!products.length && <section className="comparison-grid comparison-panel" aria-label="Saved comparison products">
       {products.map((product) => {
         const {id,result} = product;
         const {name,brand,variant,category} = productIdentity(result);
-        return <Panel key={id} className="comparison-product">
-          {(product.source?.image || product.thumbnail) ? <img className="comparison-photo" src={product.source?.image ?? product.thumbnail} alt="" referrerPolicy="no-referrer" /> :
-            <span className="comparison-photo" aria-hidden="true"><Package size={24} /></span>}
-          <h2>{name}</h2>
-          <p className="muted">{[brand,variant,category].filter(Boolean).join(' · ') || 'Product category unavailable'}</p>
-          {product.source && <SourceCredit product={product} />}
-          <div className="mt-2 flex flex-wrap gap-2">
+        const {pack,printed,purchase} = comparisonPrice(product);
+        const match = foodLensMatch(result, activeProfile?.goals ?? []);
+        const missingNutrients = !result.nutrients.some((entry) => entry.value !== null);
+        const incomplete = missingNutrients || name === 'Unnamed product' || result.issues.length > 0;
+        const price = purchase ?? printed;
+        const metaLine = [pack ? `${pack.value} ${pack.unit}` : undefined, price ? money(price.amount, price.currency) : undefined]
+          .filter(Boolean).join(' · ') || 'Pack size and price unavailable';
+        return <Panel key={id} className="comparison-product comparison-product--compact">
+          <div className="flex items-start gap-3">
+            {(product.source?.image || product.thumbnail) ? <img className="comparison-photo" src={product.source?.image ?? product.thumbnail} alt="" referrerPolicy="no-referrer" /> :
+              <span className="comparison-photo" aria-hidden="true"><Package size={24} /></span>}
+            <div className="min-w-0 flex-1">
+              <h2>{name}</h2>
+              <p className="muted text-sm">{[brand,variant].filter(Boolean).join(' · ') || 'Brand unavailable'}</p>
+              <p className="comparison-card-meta">{metaLine}</p>
+              {match.status === 'scored' && <div className="mt-1"><StatusPill tone={match.score >= 70 ? 'good' : match.score >= 45 ? 'warn' : 'danger'}>Score {match.score}/100</StatusPill></div>}
+            </div>
+          </div>
+          <div className="comparison-card-actions">
             {product.source ? <button type="button" className="button secondary" disabled={!!editor || products.length >= maxProducts} onClick={() => setEditor({})}>Scan actual package</button> : <button type="button" className="button secondary" aria-label={`Rescan or replace ${name}`} disabled={!!editor}
-              onClick={() => setEditor({replace:id})}>Rescan or replace</button>}
-            <AddToBasket product={product} />
-            <LogAction product={product} />
+              onClick={() => setEditor({replace:id})}>{uiText("Replace")}</button>}
             <button type="button" className="button secondary" aria-label={`Remove ${name}`} onClick={() => {
               change({type:'remove',id});
               if (editor?.replace === id) setEditor(undefined);
             }}>{uiText("Remove")}</button>
           </div>
-          <HistoryAction product={product} />
-          <Price product={product} editing={editingPrice === id} edit={() => setEditingPrice(id)} onSave={(purchase) => {
-            if (change({ type:'price',id,purchase })) setEditingPrice(undefined);
-          }} onCancel={() => setEditingPrice(undefined)} />
+          <details className="comparison-original comparison-card-more">
+            <summary>{uiText("More details")}</summary>
+            <div className="mt-2 grid gap-2">
+              {(category || variant) && <p className="muted text-sm">{[variant,category].filter(Boolean).join(' · ')}</p>}
+              {incomplete && <div><StatusPill tone="warn">Incomplete scan · {missingNutrients ? 'Nutrition missing' : name === 'Unnamed product' ? 'Name missing' : 'Check photo quality'}</StatusPill></div>}
+              {product.source && <SourceCredit product={product} />}
+              <Price product={product} editing={editingPrice === id} edit={() => setEditingPrice(id)} onSave={(purchase) => {
+                if (change({ type:'price',id,purchase })) setEditingPrice(undefined);
+              }} onCancel={() => setEditingPrice(undefined)} />
+              <div className="flex flex-wrap gap-2">
+                <AskCoach attachment={{ product }}>Ask the Nutrition Coach</AskCoach>
+              </div>
+              <HistoryAction product={product} />
+            </div>
+          </details>
         </Panel>;
       })}
     </section>}
     {products.length >= 2 ? <>
       <ComparisonDetails products={products} basis={basis} options={options} chooseBasis={chooseBasis} profile={activeProfile} />
-      <ClaimComparison products={products} />
-    </>
-      : <p className="muted mt-4">Add {products.length === 0 ? 'at least two products' : 'one more product'} to see the comparison.</p>}
+    </> : (
+      <EmptyState
+        icon={Scale}
+        title={products.length === 0 ? 'Compare up to four products' : 'Add one more product to compare'}
+        description={`Add ${products.length === 0 ? 'at least two products' : 'one more product'} to see a quick summary with the better choice, key differences, and detailed readings on demand.`}
+        actions={<Link to="/scanner" className="button secondary">{uiText("Open Food Scanner")}</Link>}
+      />
+    )}
   </>;
 }
 
@@ -126,7 +158,7 @@ function PriceForm({purchase,onSave,onCancel}: {purchase?:Purchase;onSave:(purch
     event.preventDefault();
     if (value.trim() && isPurchase(next)) onSave(next);
   }}>
-    <label className="field-label">Amount<input className="field" type="number" required min="0" step="0.01" value={value}
+    <label className="field-label">Amount<input className="field" type="text" inputMode="decimal" required value={value}
       onChange={(event) => setValue(event.target.value)} placeholder={purchase ? formatAmount.format(purchase.amount) : undefined} /></label>
     <label className="field-label">{uiText("Currency")}<Select aria-label={uiText("Currency")} value={currency} onChange={(event) => setCurrency(event.target.value as Currency)}>
       {currencies.map((code) => <option key={code}>{code}</option>)}

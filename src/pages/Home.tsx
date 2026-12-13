@@ -2,16 +2,13 @@ import { useLanguage } from '../features/i18n/LanguageProvider';
 import { SiteFooter } from '../components/SiteFooter';
 import { illustrativeReviews } from '../data/reviews';
 import { Testimonials } from '../components/Testimonials';
-import { ArrowDown, ArrowRight, Camera, ChartNoAxesCombined, Leaf, Package, Scale, ScanLine, ShieldCheck, ShoppingBasket } from 'lucide-react';
+import { ArrowDown, ArrowRight, Camera, Leaf, Package, Scale, ScanLine, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { IconTile, Panel } from '../components/ui';
-import { nutrition } from '../data/demo';
 
 const quickActions = [
   { title: 'Packaged food', description: 'Read a label and review nutrition and allergens.', to: '/scanner', icon: Package, color: 'mint' },
   { title: 'Compare products', description: 'Compare the packaged foods you scan side by side.', to: '/comparison', icon: Scale, color: 'peach' },
-  { title: 'Grocery basket', description: 'Plan a basket from scanned foods and compare options within your budget.', to: '/basket', icon: ShoppingBasket, color: 'lime' },
-  { title: 'My nutrition', description: 'Explore an example day in the nutrition dashboard.', to: '/nutrition', icon: ChartNoAxesCombined, color: 'lavender' },
 ];
 
 const steps = [
@@ -21,7 +18,7 @@ const steps = [
 ];
 
 export function Home() {
-  const {t:uiText,format}=useLanguage();
+  const {t:uiText}=useLanguage();
   return (
     <>
       <section className="hero" aria-labelledby="home-title">
@@ -51,7 +48,7 @@ export function Home() {
         </Panel></li>)}</ol>
       </section>
       <section className="home-section" id="quick-actions" aria-labelledby="quick-title">
-        <div className="section-heading"><h2 id="quick-title">{uiText("Explore FoodLens")}</h2><p className="muted">Scan a package, compare products, or try the tools with demonstration data.</p></div>
+        <div className="section-heading"><h2 id="quick-title">{uiText("Explore FoodLens")}</h2><p className="muted">Scan a package or compare products side by side.</p></div>
         <div className="quick-grid">
           {quickActions.map(({ title, description, to, icon, color }) => (
             <Link key={to} className="quick-card" to={to}>
@@ -60,15 +57,6 @@ export function Home() {
             </Link>
           ))}
         </div>
-      </section>
-      <section className="home-section" aria-labelledby="snapshot-title">
-        <div className="section-heading"><h2 id="snapshot-title">{uiText("Today’s nutrition")}</h2><p className="muted">{uiText("Demonstration data · Estimated")}</p></div>
-        <Panel className="snapshot">
-          {nutrition.slice(0, 2).map(({ name, value, unit }) => (
-            <div key={name}><p className="muted">{name} logged</p><p className="metric">{format.number(value)} <span>{unit}</span></p></div>
-          ))}
-          <Link className="text-link" to="/nutrition">{uiText("View dashboard")}<ArrowRight size={17} aria-hidden="true" /></Link>
-        </Panel>
       </section>
       <section className="home-section landing-split" aria-labelledby="demo-title">
         <div><h2 id="demo-title">{uiText("From additive code to plain language")}</h2><p className="muted mt-2">Open an ingredient to see what it does, which references describe it, and where it appears on the label.</p><Link className="text-link mt-3" to="/scanner">{uiText("Try it with a package")}<ArrowRight size={16} aria-hidden="true" /></Link></div>

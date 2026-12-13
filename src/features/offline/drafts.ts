@@ -119,6 +119,31 @@ export async function settleDraft(approved:ScanDraft, result?:Result, retrySecon
   notifyDrafts(approved.owner);
 }
 
+/**
+ * Persist a user-confirmed merged analysis into its draft so reopening the draft
+ * shows the unified record instead of re-running the separate-photo flow.
+ * Optimistic guard: the stored draft must still be the exact revision the scanner
+ * showed (same updatedAt) with no result yet, so a stale tab can never overwrite a
+ * newer draft or a completed scan. Resolves only after the transaction commits.
+ */
+export async function confirmDraftResult(owner:string, id:string, expectedUpdatedAt:number, result:Result, now=Date.now()) {
+  if (!validKey(owner) || !validKey(id) || result.status!=='success' || !isAnalysis(result)) return false;
+  const saved=await transaction<boolean>('readwrite',(store,done)=>{
+    const request=store.get([owner,id]);
+    request.onsuccess=()=>{
+      const current=request.result as ScanDraft|undefined;
+      if (!current || !validDraft(current,owner) || current.result || current.updatedAt!==expectedUpdatedAt) {done(false);return;}
+      const item:ScanDraft={...current,result,files:[],updatedAt:Math.max(now,current.updatedAt+1),
+        job:{attempts:current.job?.attempts ?? 0,approvedAt:current.job?.approvedAt ?? now,retryAt:0}};
+      if (!validDraft(item,owner)) {done(false);return;}
+      store.put(item);
+      done(true);
+    };
+  });
+  if (saved) notifyDrafts(owner);
+  return saved;
+}
+
 export async function deleteWorkspaceDrafts(owner:string) {
   await transaction<void>('readwrite',(store,done)=>{
     const request=store.index('workspace').getAllKeys(owner);

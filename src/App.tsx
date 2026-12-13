@@ -11,14 +11,9 @@ import { Home } from './pages/Home';
 import { Scanner } from './pages/Scanner';
 import { Profile } from './pages/Profile';
 import { ProfileProvider } from './features/profiles/ProfileProvider';
-import { BasketProvider } from './features/basket/BasketProvider';
 import { lazy, Suspense } from 'react';
-import { DiaryProvider } from './features/nutrition/DiaryProvider';
 import { CoachHandoff } from './features/coach/handoff';
 const Coach = lazy(async () => ({ default: (await import('./pages/Coach')).Coach }));
-
-const Nutrition=lazy(async()=>({default:(await import('./pages/Nutrition')).Nutrition}));
-const Basket = lazy(async () => ({ default: (await import('./pages/Basket')).Basket }));
 
 const Account = lazy(async () => ({ default: (await import('./pages/Account')).Account }));
 const History = lazy(async () => ({ default: (await import('./pages/ScanHistory')).ScanHistory }));
@@ -32,8 +27,6 @@ function Workspace() {
   return (
     <ProfileProvider key={owner} owner={owner}>
       <ComparisonProvider owner={owner}>
-        <BasketProvider owner={owner}>
-          <DiaryProvider owner={owner}>
           <CoachHandoff>
           <Routes>
             {informationPages.map((page) => <Route key={page.path} path={page.path} element={<SiteInformation key={page.path} page={page} />} />)}
@@ -41,8 +34,6 @@ function Workspace() {
               <Route index element={<Home />} />
               <Route path="scanner" element={<Scanner />} />
               <Route path="comparison" element={<Comparison />} />
-              <Route path="nutrition" element={<Suspense fallback={<p role="status">Loading nutrition diary…</p>}><Nutrition /></Suspense>} />
-              <Route path="basket" element={<Suspense fallback={<p role="status">Loading basket…</p>}><Basket /></Suspense>} />
               <Route path="coach" element={<Suspense fallback={<p role="status">Opening Nutrition Coach…</p>}><Coach /></Suspense>} />
               <Route path="profile" element={<Profile />} />
               <Route path="signin" element={<AuthPage key="signin" mode="signin" />} />
@@ -56,8 +47,6 @@ function Workspace() {
             </Route>
           </Routes>
           </CoachHandoff>
-          </DiaryProvider>
-        </BasketProvider>
       </ComparisonProvider>
     </ProfileProvider>
   );

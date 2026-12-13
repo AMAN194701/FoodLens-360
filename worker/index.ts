@@ -1,11 +1,13 @@
 import { coachPath } from '../shared/coach.ts';
+import { plannerPath } from '../shared/planner.ts';
 import { handleCoach } from './coach.ts';
+import { handlePlanner } from './planner.ts';
 import { analysisLimiter } from './analysis-limit.ts';
 import { cataloguePath } from '../shared/catalogue.ts';
 import { handleCatalogue } from './catalogue.ts';
 import { imageMime } from '../shared/image-format.ts';
 import { analysisPath, maxPhotoBytes, maxPhotos } from '../shared/packaged-food.ts';
-import { analyzeImages, GeminiError, prioritizeSummary } from './gemini.ts';
+import { analyzeImages, GeminiError, prioritizeSummary, recoverNutritionTables } from './gemini.ts';
 import type { GeminiFailure } from './gemini.ts';
 
 type Env = { GEMINI_API_KEY?: string };
@@ -96,6 +98,7 @@ const geminiFailures: Record<Exclude<GeminiFailure, 'quota'>, { status: number; 
 export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch, admit?:ReturnType<typeof analysisLimiter>): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === coachPath) return handleCoach(request, env.GEMINI_API_KEY, send);
+  if (url.pathname === plannerPath) return handlePlanner(request, env.GEMINI_API_KEY, send);
   if (url.pathname === cataloguePath) return handleCatalogue(request, send);
   if (url.pathname !== analysisPath) return json({ error: 'Endpoint not found.' }, 404);
   if (request.method !== 'POST') return json({ error: 'Use POST to submit photos.' }, 405, { Allow: 'POST' });
@@ -124,9 +127,14 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
   }
 
   try {
-    const result = await analyzeImages(images, key, send, request.signal);
+    let result = await analyzeImages(images, key, send, request.signal);
     if (request.signal.aborted) return cancelled();
     if (result.status !== 'success') return json(result);
+    if (!result.nutrients.some((entry) => entry.value !== null)
+      && (result.nutrients.length > 0 || result.readings.some((reading) => reading.field === 'serving_size'))) {
+      result = await recoverNutritionTables(images, result, key, send, request.signal);
+      if (request.signal.aborted) return cancelled();
+    }
     const summaryOrder = await prioritizeSummary(result, key, send, request.signal);
     if (request.signal.aborted) return cancelled();
     return json(summaryOrder.length ? { ...result, summaryOrder } : result);

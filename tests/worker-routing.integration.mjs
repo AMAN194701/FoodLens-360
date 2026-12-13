@@ -39,13 +39,13 @@ try {
     if (attempt===99) throw new Error('Local routing Worker did not start.');
     await new Promise(resolve=>setTimeout(resolve,100));
   }
-  for (const path of ['/scanner','/nutrition','/comparison','/basket','/coach','/profile','/history','/account','/auth/callback','/reset-password']) {
+  for (const path of ['/scanner','/comparison','/coach','/profile','/history','/account','/auth/callback','/reset-password']) {
     const result=await get(path,'GET',true);
     assert.equal(result.status,200,path);
     assert.match(result.type,/text\/html/,path);
   }
   for (const [path,method,status] of [
-    ['/api/packaged-food/analyze','POST',503],['/api/packaged-food/catalogue','GET',400],['/api/coach','GET',405],['/api/missing','GET',404],
+    ['/api/packaged-food/analyze','POST',503],['/api/packaged-food/catalogue','GET',400],['/api/coach','GET',405],['/api/planner','GET',405],['/api/missing','GET',404],
   ]) {
     const result=await get(path,method,method==='GET');
     assert.equal(result.status,status,path);

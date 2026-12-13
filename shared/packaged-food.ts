@@ -15,6 +15,7 @@ export const fieldLabels = {
   product_name: 'Product name',
   brand: 'Brand',
   variant: 'Variant',
+  product_category: 'Product category',
   barcode: 'Barcode',
   serving_size: 'Serving size',
   ingredients: 'Ingredients',
@@ -23,6 +24,7 @@ export const fieldLabels = {
   additives: 'Additives',
   mrp: 'MRP',
   package_weight: 'Package weight / net quantity',
+  mfg_date: 'Manufacturing / packed date',
   expiry_date: 'Expiry / best-before / use-by',
   marketing_claims: 'Marketing claims',
   warnings: 'Warnings',
@@ -49,7 +51,7 @@ type Conflict = Pick<Reading, 'field' | 'basis' | 'unit'> & { sources: Reading[]
 type Readings = { readings: Reading[]; conflicts: Conflict[]; nutrients: Nutrient[]; nutrientConflicts: NutrientConflict[] };
 
 export type Analysis =
-  | ({ status: 'success'; issues: Issue[]; summaryOrder?: string[] } & Readings)
+  | ({ status: 'success'; issues: Issue[]; summaryOrder?: string[]; userConfirmed?: boolean; photoSources?: { photo: number; readingCount: number; nutrientCount: number }[] } & Readings)
   | { status: 'uncertain'; sources: ({ photo: number } & Readings)[]; issues: Issue[] }
   | { status: 'different_products' | 'unreadable'; issues: Issue[] };
 
@@ -113,10 +115,14 @@ function parseReading(raw: unknown, photo: number, stored = false): Reading | un
   if (field === 'barcode') {
     if (!isBarcode(value) || !containsToken(barcodeDigits(quote), barcodeDigits(value), '\\d')) return;
   } else if (!containsToken(valueEvidence, normalized(value), quantitative ? '\\d.,' : stored ? '\\p{L}\\p{N}' : labelWord)) return;
-  if (unit && !containsToken(valueEvidence, normalized(unit), '\\p{L}')) return;
+  const unitCheck = unit && field === 'mrp' && /^(?:rs\.?|inr|₹)$/i.test(unit)
+    ? /(?:₹|rs\.?|inr)/i.test(valueEvidence)
+    : (!unit || containsToken(valueEvidence, normalized(unit), '\\p{L}'));
+  if (!unitCheck) return;
   if (quantitative && (!/\d/.test(value) || !unit)) return;
-  if (field === 'mrp' && !/\bm\.?\s*r\.?\s*p\b|maximum retail price/i.test(evidence)) return;
-  if (field === 'expiry_date' && !/\b(?:exp(?:iry|iration|ires)?|best[\s-]+before|use[\s-]+by)\b/i.test(evidence)) return;
+  if (field === 'mrp' && !/\bm\.?\s*r\.?\s*p\b|max(?:imum)?\.?\s*retail\s*price|अधिकतम खुदरा मूल्य|મહત્તમ છૂટક કિંમત/i.test(evidence)) return;
+  if (field === 'expiry_date' && !/\b(?:exp(?:iry|iration|ires)?|best[\s-]+before|use[\s-]+by|b\.?\s*b\.?)\b/i.test(evidence)) return;
+  if (field === 'mfg_date' && !/\b(?:mfg|mfd|pkd|manufactured|packed|date of (?:manufacture|packing))\b/i.test(evidence)) return;
   if (field === 'declared_allergens' && !stored && isPrecautionaryLabel(evidence)) return;
   const unassessedDeclaration = field === 'declared_allergens' && !declarationHeading.test(evidence);
 
@@ -195,11 +201,50 @@ export function normalizeAnalysis(raw: unknown, photoCount: number): Analysis {
         .map(({ photo, readings, nutrients }) => ({ photo, ...resolveConflicts(readings), ...resolveNutrientConflicts(nutrients) })),
     };
   }
+  const merged = mergePhotoReadings(photos);
   return {
     status: 'success', issues,
-    ...resolveConflicts(photos.flatMap(({ readings }) => readings)),
-    ...resolveNutrientConflicts(photos.flatMap(({ nutrients }) => nutrients)),
+    ...merged,
   };
+}
+
+/** Merge readings and nutrients from multiple photos of the same product. */
+function mergePhotoReadings(photos: (PhotoIdentity & { nutrients: Nutrient[] })[]) {
+  const allReadings = photos.flatMap(({ readings }) => readings);
+  const allNutrients = photos.flatMap(({ nutrients }) => nutrients);
+  return {
+    ...resolveConflicts(allReadings),
+    ...resolveNutrientConflicts(allNutrients),
+    photoSources: photos.map(({ photo, readings, nutrients }) => ({
+      photo,
+      readingCount: readings.length,
+      nutrientCount: nutrients.length,
+    })),
+  };
+}
+
+/**
+ * Create one unified 'success' analysis from user-confirmed uncertain sources.
+ * Photo-level evidence is preserved on every reading/nutrient; genuinely
+ * conflicting package values and nutrients stay in the conflict lists.
+ */
+export function confirmSamePackage(
+  sources: Extract<Analysis, { status: 'uncertain' }>['sources'],
+  issues: Issue[],
+): Extract<Analysis, { status: 'success' }> {
+  if (!sources.length) throw new Error('No sources to confirm');
+  const readings = sources.flatMap((source) => source.readings);
+  const nutrients = sources.flatMap((source) => source.nutrients);
+  const merged = {
+    ...resolveConflicts(readings),
+    ...resolveNutrientConflicts(nutrients),
+    photoSources: sources.map((source) => ({
+      photo: source.photo,
+      readingCount: source.readings.length,
+      nutrientCount: source.nutrients.length,
+    })),
+  };
+  return { status: 'success', issues, userConfirmed: true, ...merged };
 }
 
 const packageFields: Field[] = ['mrp', 'expiry_date', 'serving_size'];
@@ -234,6 +279,11 @@ export function isAnalysis(value: unknown): value is Analysis {
   })) return false;
   if (result.status === 'different_products' || result.status === 'unreadable') return true;
   if (result.status === 'success') return validReadings(result)
+    && (result.userConfirmed === undefined || typeof result.userConfirmed === 'boolean')
+    && (result.photoSources === undefined || (Array.isArray(result.photoSources) && result.photoSources.every((entry: unknown) => {
+      const source = asRecord(entry);
+      return validPhoto(source?.photo) && typeof source?.readingCount === 'number' && typeof source?.nutrientCount === 'number';
+    })))
     && (result.summaryOrder === undefined || (Array.isArray(result.summaryOrder) && result.summaryOrder.length <= 12
       && result.summaryOrder.every((id) => typeof id === 'string' && /^amount-\d{1,5}$/.test(id))));
   if (result.status !== 'uncertain' || !Array.isArray(result.sources) || !result.sources.length || result.sources.length > maxPhotos) return false;

@@ -30,7 +30,9 @@ const understood = labelToken([`(?:${Object.values(aliases).join('|')})(?:નુ
 const missingText = /^(?:\[?(?:unknown|unreadable|illegible|not visible|not available|not assessed|missing|अज्ञात|अपठनीय|अस्पष्ट|અજ્ઞાત|અસ્પષ્ટ|વાંચી શકાય તેમ નથી)\]?|n\/a|-)\.?$/iu;
 const partialText = /\[(?:unreadable|illegible|unclear|cropped|अस्पष्ट|અસ્પષ્ટ)\]|\.{3}|…|\ufffd/iu;
 const plantMilk = /(?:\b(?:oat|soy|soya|almond|coconut|rice|cashew|hemp|pea|hazelnut|plant)[\s-]+|(?:बादाम|नारियल|सोया|चावल|ओट्स|काजू)(?: का)?\s+|(?:બદામ|નાળિયેર|સોયા|ચોખા|ઓટ્સ|કાજુ)(?:નું|નો|ની)?\s+)$/iu;
-const nonWheatSemolina = /(?:\b(?:rice|corn|maize)[\s-]+)$/iu;
+const nonDairyButter = /\b(?:cocoa|cacao|shea|peanut|almond|cashew|hazelnut|pistachio|walnut|nut|seed|kokum|mango|apple|pumpkin|sunflower|soy|soya)[\s-]+$/iu;
+const nonDairyCream = /\b(?:coconut|soy|soya|oat|almond|cashew|ice\s*cream\s*(?:flavour|flavor)|cookie)\s+$/iu;
+const nonWheatSemolina = /(?:\b(?:rice|corn|maize|idli)[\s-]+)$/iu;
 const contextualPrefix = /^open food facts(?: english ingredients| allergens| possible traces of)?:\s*/iu;
 const stopHeading = /^(?:nutrition(?:al)?\b|storage\b|पोषण|भंडारण|પોષણ|સંગ્રહ)/iu;
 const scopedHeading = /^(?:contains?\b(?!\s+permitted)|allergens?(?: information| advice| declaration)?\s*:|एलर्ज[ेन]+\s*:|एलर्जी(?:कारक| की जानकारी)\s*:|એલર્જન(?:્સ)?\s*:|એલર્જી(?:કારક|ની માહિતી)\s*:)/iu;
@@ -75,7 +77,9 @@ function words(text: string, pattern: RegExp, allergy: Allergy): MatchedTerm[] {
   return [...text.matchAll(pattern)].flatMap(({ 0: term, index }) => {
     const prefix = text.slice(0, index);
     if (allergy === 'milk' && /^(?:milk(?: |$)|दूध|દૂધ)/iu.test(term) && plantMilk.test(prefix)) return [];
-    if (allergy === 'wheat' && term === 'semolina' && nonWheatSemolina.test(prefix)) return [];
+    if (allergy === 'milk' && /^butter$/iu.test(term) && nonDairyButter.test(prefix)) return [];
+    if (allergy === 'milk' && /^cream$/iu.test(term) && nonDairyCream.test(prefix)) return [];
+    if (allergy === 'wheat' && /^(?:semolina|suji|sooji|rava)$/iu.test(term) && nonWheatSemolina.test(prefix)) return [];
     return [{ term, start: index, end: index + term.length, allergy }];
   });
 }
@@ -89,6 +93,12 @@ function add(group: Map<Allergy, Evidence[]>, reading: Reading, term: MatchedTer
     sources.push({ photo: reading.photo, evidence: reading.evidence, terms: [term.term] });
     group.set(term.allergy, sources);
   }
+}
+
+export const allAllergies = Object.keys(aliases) as Allergy[];
+
+export function matchAllLabelAllergens(readings: Reading[]) {
+  return matchProfileAllergens(allAllergies, readings);
 }
 
 export function matchProfileAllergens(allergies: Allergy[], readings: Reading[]) {

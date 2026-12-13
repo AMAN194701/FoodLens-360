@@ -282,7 +282,7 @@ function SignedAccount() {
     <Panel className="comparison-panel">
       <h2>{uiText("Signed in")}</h2><p className="mt-1">{session?.user.email??'Email not available'}</p>
       {session?.user.email && <Link className="text-link" to="/forgot-password">Request a password reset</Link>}
-      <div className="basket-choices mt-3"><label><input type="checkbox" disabled={busy} checked={removeOnSignOut}
+      <div className="choice-list mt-3"><label><input type="checkbox" disabled={busy} checked={removeOnSignOut}
         onChange={(event)=>setRemoveOnSignOut(event.target.checked)}/>Remove this account’s device copies when signing out</label></div>
       <p className="muted mt-2">Signing out switches to the separate guest workspace. Saved cloud copies stay in your account.</p>
       <button type="button" className="button secondary mt-2" disabled={busy} onClick={()=>void signOut()}>{uiText("Sign out")}</button>
@@ -320,7 +320,7 @@ function SignedAccount() {
         </>}
       </div>
       <div className="account-choices mt-3">
-        {groupKeys.map((group)=><section className="basket-summary-card" key={group} aria-label={groups[group]}>
+        {groupKeys.map((group)=><section className="summary-box" key={group} aria-label={groups[group]}>
           <label><input type="checkbox" disabled={busy} checked={meta.enabled.includes(group)} onChange={(event)=>{
             try {
               const on=event.target.checked;
@@ -358,7 +358,7 @@ function SignedAccount() {
         <div className="comparison-toolbar mt-2"><label className="field-label">Type DELETE to confirm<input className="field" value={deletion} onChange={(event)=>setDeletion(event.target.value)}/></label>
           <button type="button" className="button secondary" disabled={busy||deletion!=='DELETE'} onClick={()=>void requestDeletion()}>Request deletion</button></div>
       </details>
-      {confirm&&<div className="basket-summary-card mt-3" role="group" aria-label="Confirm data change">
+      {confirm&&<div className="summary-box mt-3" role="group" aria-label="Confirm data change">
         <p>{confirm.choice==='purge'?'Remove all local data for this account? Your guest workspace and cloud copies will remain.':
           `${confirm.choice==='erase'?'Remove the cloud copy of':confirm.choice==='device'?'Replace the cloud copy of':'Replace the device copy of'} ${groups[confirm.kind].toLowerCase()}?`}</p>
         <div className="flex gap-2 mt-2">

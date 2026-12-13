@@ -1,21 +1,45 @@
+import { useState } from 'react';
 import { useLanguage } from '../i18n/LanguageProvider';
-import { ShieldAlert } from 'lucide-react';
-import { Panel } from '../../components/ui';
+import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles } from 'lucide-react';
+import { Panel, StatusPill } from '../../components/ui';
 import { Select } from '../../components/Select';
 import { nutritionViews, nutrientView } from '../../../shared/result-view';
 import { cleanNutrientName } from '../../../shared/nutrients';
 import { fieldLabels } from '../../../shared/packaged-food';
+import { classifyWarning } from '../../../shared/warnings';
 import type { NutritionProfile } from '../profiles/profiles';
-import { goalLabels } from '../profiles/profiles';
+import { allergyLabels } from '../profiles/profiles';
+import { matchAllLabelAllergens } from '../profiles/allergen-match';
 import { PersonalAllergenAlerts } from '../profiles/PersonalAllergenAlerts';
-import { scoreRing } from '../profiles/score-ring';
 import { foodLensMatch } from '../profiles/match-score';
 import type { ScoreBasis } from '../profiles/match-score';
-import { compareIngredients, compareMatches, comparisonRows, productIdentity } from './compare';
-import type { ComparisonProduct } from './store';
+import { assessClaims } from '../claims/verify';
+import { ClaimComparison } from '../claims/ClaimVerification';
+import {
+  buildQuickComparison, compareIngredients, compareMatches, comparisonInsights, comparisonPrice,
+  comparisonRows, productIdentity, summaryNutrientIds,
+} from './compare';
+import type { ComparisonProduct, Currency } from './store';
 
 export const formatAmount = new Intl.NumberFormat('en', { maximumSignificantDigits: 5 });
 const amount = (value: number) => formatAmount.format(value);
+const money = (value: number, currency: Currency) => new Intl.NumberFormat('en', { style: 'currency', currency }).format(value);
+
+type Row = ReturnType<typeof comparisonRows>[number];
+type TabKey = 'key' | 'micro' | 'ingredients' | 'allergens' | 'claims' | 'price';
+
+const directionById: Record<string, 'more' | 'less' | 'neutral'> = {
+  protein: 'more', fibre: 'more', added_sugars: 'less', sodium: 'less', saturated_fat: 'less', sugars: 'less', energy: 'less',
+  carbohydrates: 'neutral', fat: 'neutral',
+};
+
+const microIds = new Set([
+  'calcium', 'iron', 'magnesium', 'potassium', 'zinc', 'iodine', 'selenium', 'phosphorus', 'copper',
+  'manganese', 'chromium', 'molybdenum', 'chloride', 'biotin', 'folate', 'riboflavin', 'niacin',
+  'thiamine', 'pantothenic_acid', 'vitamin_a', 'vitamin_c', 'vitamin_d', 'vitamin_d2', 'vitamin_d3',
+  'vitamin_e', 'vitamin_k', 'vitamin_k1', 'vitamin_k2',
+]);
+const isMicroRow = (row: Row) => microIds.has(row.id) || /^vitamin_/.test(row.id);
 
 function Evidence({ sources, catalogue }: { sources: { photo: number; evidence: string }[]; catalogue?: boolean }) {
   return <ul className="comparison-evidence muted">
@@ -23,55 +47,71 @@ function Evidence({ sources, catalogue }: { sources: { photo: number; evidence: 
   </ul>;
 }
 
-export function ComparisonDetails({ products, basis, options, chooseBasis, profile }: {
-  products: ComparisonProduct[]; basis?: ScoreBasis; options: ScoreBasis[];
-  chooseBasis: (basis: ScoreBasis) => void; profile?: NutritionProfile;
-}) {
-  const {t:uiText}=useLanguage();
-  const comparison = compareMatches(products, basis ?? 'hundred_g', profile);
-  const rows = basis ? comparisonRows(products, basis) : [];
-  const ingredients = compareIngredients(products);
+function bestIndex(row: Row) {
+  const direction = directionById[row.id] ?? 'neutral';
+  if (direction === 'neutral') return undefined;
+  const exact = row.cells.flatMap((cell, index) => cell?.operator === '=' ? [{ index, amount: cell.amount }] : []);
+  if (exact.length < 2) return undefined;
+  const sorted = [...exact].sort((a, b) => direction === 'less' ? a.amount - b.amount : b.amount - a.amount);
+  return sorted[0]!.amount === sorted[1]!.amount ? undefined : sorted[0]!.index;
+}
 
+function differenceText(row: Row, products: ComparisonProduct[]) {
+  const best = bestIndex(row);
+  if (best === undefined) return <span className="muted">—</span>;
+  const direction = directionById[row.id];
+  const name = productIdentity(products[best]!.result).name;
+  return <span className="comparison-diff comparison-diff--good">
+    <span className="comparison-diff-dot" aria-hidden="true" />
+    {direction === 'less' ? 'Lower' : 'Higher'} in {name}
+  </span>;
+}
+
+function NutrientTable({ rows, products, categoriesMatch }: { rows: Row[]; products: ComparisonProduct[]; categoriesMatch: boolean }) {
+  if (!rows.length) return <p className="muted mt-2">No usable readings in this category for the available bases.</p>;
+  return <div className="comparison-table-wrap comparison-scroll" role="region" aria-label="Side-by-side nutrients" tabIndex={0}>
+    <table className="data-table comparison-table">
+      <thead><tr>
+        <th scope="col">Nutrient</th>
+        {products.map(({ id, result }) => <th scope="col" key={id}>{productIdentity(result).name}</th>)}
+        <th scope="col">Difference</th>
+      </tr></thead>
+      <tbody>{rows.map((row) => {
+        const { key, name, unit, cells, disputes } = row;
+        const exact = cells.filter((cell) => cell?.operator === '=');
+        const max = Math.max(0, ...exact.map((cell) => cell?.amount ?? 0));
+        const best = bestIndex(row);
+        return <tr key={key}>
+          <th scope="row">{name}</th>
+          {products.map(({ id, source }, index) => {
+            const cell = cells[index];
+            const disputed = disputes[index];
+            return <td key={id} data-best={index === best || undefined}>
+              {cell ? <>
+                <strong>{cell.operator !== '=' ? cell.operator : ''}{amount(cell.amount)} {unit}</strong>
+                {index === best && <span className="comparison-best-tag">Best here</span>}
+                {cell.calculated && <small className="block muted">Converted</small>}
+                {categoriesMatch && max > 0 && exact.length > 1 && cell.operator === '=' &&
+                  <span className="comparison-bar" aria-hidden="true"><span style={{ width: `${100 * cell.amount / max}%` }} /></span>}
+                <details className="analysis-reading"><summary>{source ? 'Catalogue evidence' : 'Label evidence'}</summary><Evidence catalogue={!!source} sources={cell.sources} /></details>
+              </> : disputed?.length ? <details className="analysis-reading"><summary>Conflicting readings</summary><Evidence catalogue={!!source} sources={disputed} /></details>
+                : <span className="muted">Not available</span>}
+            </td>;
+          })}
+          <td>{differenceText(row, products)}</td>
+        </tr>;
+      })}</tbody>
+    </table>
+  </div>;
+}
+
+function OriginalReadings({ products }: { products: ComparisonProduct[] }) {
   return <>
-    <Panel className="comparison-panel">
-      <h2>Nutrition comparison</h2>
-      <label className="field-label mt-3">Measurement basis
-        <Select aria-label="Measurement basis" disabled={!basis} value={basis ?? ''} onChange={(event) => chooseBasis(event.target.value as ScoreBasis)}>
-          {!basis && <option value="">No comparable basis</option>}
-          {options.map((key) => <option key={key} value={key}>{nutritionViews[key]}</option>)}
-        </Select>
-      </label>
-      <p className="muted mt-2">Serving comparison requires equal declared serving amounts. Values for prepared products and printed daily percentages remain in the original readings.</p>
-      {rows.length > 0 ? <>
-        <p className="muted mt-1">Bars show amounts for the same nutrient and basis. A longer bar does not mean a better choice.</p>
-        <div className="comparison-table-wrap" role="region" aria-label="Side-by-side nutrients" tabIndex={0}>
-          <table className="data-table comparison-table">
-            <thead><tr><th scope="col">{uiText("Nutrient")}</th>{products.map(({id,result}) => <th scope="col" key={id}>{productIdentity(result).name}</th>)}</tr></thead>
-            <tbody>{rows.map(({key,name,unit,cells,disputes}) => {
-              const exact = cells.filter((cell) => cell?.operator === '=');
-              const max = Math.max(0,...exact.map((cell)=>cell?.amount ?? 0));
-              return <tr key={key}><th scope="row">{name}</th>{products.map(({ id }, index) => {
-                const cell = cells[index];
-                const disputed = disputes[index];
-                return <td key={id}>
-                  {cell ? <>
-                    <strong>{cell.operator !== '=' ? cell.operator : ''}{amount(cell.amount)} {unit}</strong>
-                    {cell.calculated && <small className="block muted">Converted</small>}
-                    {comparison.categoriesMatch && max > 0 && exact.length > 1 && cell.operator === '=' &&
-                      <span className="comparison-bar" aria-hidden="true"><span style={{width:`${100 * cell.amount / max}%`}} /></span>}
-                    <details className="analysis-reading"><summary>{products[index]?.source ? 'Catalogue evidence' : 'Label evidence'}</summary><Evidence catalogue={!!products[index]?.source} sources={cell.sources} /></details>
-                  </> : disputed?.length ? <details className="analysis-reading"><summary>Conflicting readings</summary><Evidence catalogue={!!products[index]?.source} sources={disputed} /></details>
-                    : <span className="muted">Not available on this basis</span>}
-                </td>;
-              })}</tr>;
-            })}</tbody>
-          </table>
-        </div>
-      </> : <p className="muted mt-2">There are no usable nutrition readings for the available bases.</p>}
-      {products.map(({ id, result, source }) => <details className="comparison-original" key={id}>
-        <summary>{productIdentity(result).name} · Original nutritional readings</summary>
+    {products.map(({ id, result, source }) => <details className="comparison-original" key={id}>
+      <summary>{productIdentity(result).name} · Original nutritional readings</summary>
+      <div className="comparison-scroll comparison-scroll--sm">
         <ul className="row-list">
-          {nutrientView(result.nutrients,'printed').map((entry, index) => (
+          {nutrientView(result.nutrients, 'printed').map((entry, index) => (
             <li key={index}><div><strong>{entry.normalizedName ?? cleanNutrientName(entry.originalName)}</strong>
               {entry.value !== null && <p>{entry.printedValue} {entry.unit}{entry.basis && ` · ${entry.basis}`}</p>}
               {entry.rda && <p>Printed percentage: {entry.rda.printedValue.replace(/%$/, '')}% · {entry.rda.heading}</p>}
@@ -80,76 +120,200 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
           ))}
           {result.nutrientConflicts.map(({ sources }, index) => <li key={`conflict:${index}`}><div><strong>Conflicting reading · {sources[0]?.originalName}</strong><Evidence catalogue={!!source} sources={sources} /></div></li>)}
         </ul>
-      </details>)}
+      </div>
+    </details>)}
+  </>;
+}
+
+export function ComparisonDetails({ products, basis, options, chooseBasis, profile }: {
+  products: ComparisonProduct[]; basis?: ScoreBasis; options: ScoreBasis[];
+  chooseBasis: (basis: ScoreBasis) => void; profile?: NutritionProfile;
+}) {
+  const { t: uiText } = useLanguage();
+  const [tab, setTab] = useState<TabKey>('key');
+  const [showAll, setShowAll] = useState(false);
+  const comparison = compareMatches(products, basis ?? 'hundred_g', profile);
+  const quick = buildQuickComparison(products, basis, profile);
+  const insights = comparisonInsights(products, basis, profile);
+  const allRows = (basis ? comparisonRows(products, basis) : []).filter(({ cells, disputes }) =>
+    cells.some(Boolean) || disputes.some((entry) => entry.length > 0));
+  const keyRows = allRows.filter((row) => summaryNutrientIds.includes(row.id));
+  const microRows = allRows.filter((row) => !summaryNutrientIds.includes(row.id) && isMicroRow(row));
+  const keyTabRows = showAll ? allRows : keyRows;
+  const ingredients = compareIngredients(products);
+  const hasClaims = products.some((product) => !product.source && assessClaims(product.result, products).length > 0);
+  const conflictNames = comparison.products.flatMap((item) => {
+    const labels = [...item.allergy.declared, ...item.allergy.ingredients].map(({ allergy }) => allergyLabels[allergy]);
+    return labels.length ? [`${item.name} — ${[...new Set(labels)].join(', ')}`] : [];
+  });
+
+  const tabs: { key: TabKey; label: string }[] = [
+    { key: 'key', label: uiText('Key nutrition') },
+    { key: 'micro', label: uiText('Vitamins & minerals') },
+    { key: 'ingredients', label: uiText('Ingredients & additives') },
+    { key: 'allergens', label: uiText('Allergens & warnings') },
+    ...(hasClaims ? [{ key: 'claims' as TabKey, label: uiText('Marketing claims') }] : []),
+    { key: 'price', label: uiText('Price & value') },
+  ];
+
+  return <>
+    <Panel className="comparison-panel comparison-summary" aria-live="polite">
+      {quick.allergyWarning ? <>
+        <div className="comparison-summary-banner comparison-summary-banner--danger" role="alert">
+          <ShieldAlert size={22} aria-hidden="true" />
+          <div>
+            <h2>{uiText('Check allergy before choosing')}</h2>
+            <p>{quick.caution}</p>
+            {!!conflictNames.length && <p className="mt-1"><strong>{conflictNames.join(' · ')}</strong></p>}
+          </div>
+        </div>
+      </> : quick.preferredName ? <>
+        <div className="comparison-summary-head">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={22} aria-hidden="true" className="comparison-summary-icon--good" />
+            <h2>{uiText('Better choice')}: {quick.preferredName}</h2>
+          </div>
+          <StatusPill tone="good">{uiText('Score')} {quick.preferredScore}/100</StatusPill>
+        </div>
+        {!!quick.reasons.length && <ul className="comparison-summary-reasons">
+          {quick.reasons.slice(0, 4).map((reason) => <li key={reason.text}><span className="comparison-diff-dot comparison-diff-dot--good" aria-hidden="true" />{reason.text}</li>)}
+        </ul>}
+        {quick.tradeOff && <p className="comparison-summary-tradeoff"><AlertTriangle size={16} aria-hidden="true" /> <strong>{uiText('Trade-off:')}</strong> {quick.tradeOff.text}</p>}
+        {quick.who && <p className="comparison-summary-who"><strong>{uiText("Who it's for:")}</strong> {quick.who}</p>}
+        {quick.caution && <p className="comparison-summary-caution"><AlertTriangle size={16} aria-hidden="true" /> {quick.caution}</p>}
+      </> : <>
+        <div className="comparison-summary-head">
+          <div className="flex items-center gap-2">
+            <Sparkles size={20} aria-hidden="true" />
+            <h2>{uiText('No clear winner')}</h2>
+          </div>
+        </div>
+        <p className="mt-1">{quick.reasons[0]?.text ?? comparison.reason}</p>
+        {!!insights.length && <ul className="comparison-summary-reasons mt-2">
+          {insights.slice(0, 3).map((line) => <li key={line}><span className="comparison-diff-dot comparison-diff-dot--warn" aria-hidden="true" />{line}</li>)}
+        </ul>}
+      </>}
     </Panel>
-    <Panel className="comparison-panel">
-      <h2>Ingredients, allergens and package warnings</h2>
-      <p className="muted mt-1">Shared ingredients are recognized in every available list. Ingredients shown on just one label may be present in others with incomplete readings. Additive count does not determine healthfulness.</p>
-      <div className="comparison-grid mt-3">
-        {comparison.products.map((item,index) => (
-          <div className="comparison-safety" key={item.id}>
-            <h3>{item.name}</h3>
-            <div className="summary-safety mt-2">
-              <ShieldAlert size={18} aria-hidden="true" />
-              <div>
-                {item.warnings.length ? item.warnings.map((reading) => <details className="analysis-reading" key={`${reading.field}:${reading.value}:${reading.basis}`}>
-                  <summary><strong>{fieldLabels[reading.field]}</strong> · {reading.value}</summary><Evidence catalogue={!!item.product.source} sources={reading.sources} />
-                </details>) : <p>No allergen or manufacturer warning text was read.</p>}
-                {item.product.result.conflicts.filter(({ field }) => ['warnings','declared_allergens','precautionary_allergens'].includes(field)).map(({ field, sources }, index) =>
-                  <details className="analysis-reading" key={`warning:${index}`}><summary>Conflicting {fieldLabels[field].toLowerCase()}</summary><Evidence catalogue={!!item.product.source} sources={sources} /></details>)}
-                {!item.warnings.some(({field})=>field==='declared_allergens') && <p>Allergens were not fully assessed. Check the original package.</p>}
-              </div>
-            </div>
-            {!!profile?.allergies.length && <PersonalAllergenAlerts catalogue={!!item.product.source} result={item.allergy} allergies={profile.allergies} limited={item.product.result.issues.length > 0} />}
-            <details className="comparison-original">
-              <summary>Compare ingredient lists</summary>
-              {ingredients[index]?.length ? <ul className="comparison-ingredient-list">{ingredients[index]?.map(({printed,code,info,shared,sources}) => (
+
+    <details className="comparison-details-accordion">
+      <summary>{uiText('View detailed comparison')}</summary>
+      <div className="comparison-details-body">
+        <div className="comparison-detail-toolbar">
+          <div className="comparison-score-strip" aria-label={uiText('Match Scores')}>
+            {comparison.products.map(({ id, name, product, score: comparable }) => {
+              const standalone = comparable?.status === 'scored' ? undefined : foodLensMatch(product.result, profile?.goals ?? []);
+              const score = standalone?.status === 'scored' ? standalone : comparable ?? standalone;
+              return <span className="comparison-score-chip" key={id}>
+                <strong>{name}</strong>
+                {score?.status === 'scored'
+                  ? <>{score.score}/100 · {nutritionViews[score.basis]}{score.provisional ? ` · ${uiText('Provisional')}` : ''} · {score.completeness.percent}%</>
+                  : ` · ${uiText('Score unavailable')}`}
+              </span>;
+            })}
+          </div>
+          <label className="field-label">{uiText('Measurement basis')}
+            <Select aria-label={uiText('Measurement basis')} disabled={!basis} value={basis ?? ''} onChange={(event) => chooseBasis(event.target.value as ScoreBasis)}>
+              {!basis && <option value="">{uiText('No comparable basis')}</option>}
+              {options.map((key) => <option key={key} value={key}>{nutritionViews[key]}</option>)}
+            </Select>
+          </label>
+        </div>
+        <p className="muted text-sm mt-1">{uiText('Serving comparison requires equal declared serving sizes. Longer bars indicate larger amounts, not better quality.')}</p>
+
+        <div className="comparison-tabs" role="tablist" aria-label={uiText('Detailed comparison categories')}>
+          {tabs.map(({ key, label }) => <button
+            key={key} type="button" role="tab" id={`comparison-tab-${key}`} aria-selected={tab === key} aria-controls={`comparison-panel-${key}`}
+            className="comparison-tab" data-active={tab === key || undefined} onClick={() => setTab(key)}
+          >{label}</button>)}
+        </div>
+
+        <section role="tabpanel" id="comparison-panel-key" aria-labelledby="comparison-tab-key" hidden={tab !== 'key'}>
+          <NutrientTable rows={keyTabRows} products={products} categoriesMatch={comparison.categoriesMatch} />
+          {allRows.length > keyRows.length && <button type="button" className="text-link mt-2" onClick={() => setShowAll((value) => !value)} aria-expanded={showAll}>
+            {showAll ? uiText('Show key nutrients only') : uiText('Show all nutrients')}
+          </button>}
+          <OriginalReadings products={products} />
+        </section>
+
+        <section role="tabpanel" id="comparison-panel-micro" aria-labelledby="comparison-tab-micro" hidden={tab !== 'micro'}>
+          <NutrientTable rows={microRows} products={products} categoriesMatch={comparison.categoriesMatch} />
+        </section>
+
+        <section role="tabpanel" id="comparison-panel-ingredients" aria-labelledby="comparison-tab-ingredients" hidden={tab !== 'ingredients'}>
+          <p className="muted mt-2">{uiText('Shared ingredients are recognized in every available list. Ingredients shown on just one label may be present in others with incomplete readings. Additive count does not determine healthfulness.')}</p>
+          <div className="comparison-grid mt-3">
+            {comparison.products.map((item, index) => <div className="comparison-safety" key={item.id}>
+              <h3>{item.name}</h3>
+              {ingredients[index]?.length ? <ul className="comparison-ingredient-list">{ingredients[index]?.map(({ printed, code, info, shared, sources }) => (
                 <li key={`${printed}:${code ?? ''}`}><details className="analysis-reading">
-                  <summary>{info?.name ?? printed} · {shared ? 'Shared' : 'Not seen on every label'}</summary>
+                  <summary>{info?.name ?? printed} · {shared ? uiText('Shared') : uiText('Not seen on every label')}</summary>
                   {info && <>
                     <p><strong>{info.concern}</strong> · {info.consideration}</p>
-                    {info.references.map(({title,url}) => <a className="text-link block" href={url} key={url} target="_blank" rel="noreferrer">{title}</a>)}
+                    {info.references.map(({ title, url }) => <a className="text-link block" href={url} key={url} target="_blank" rel="noreferrer">{title}</a>)}
                   </>}
                   <Evidence catalogue={!!item.product.source} sources={sources} />
                 </details></li>
               ))}</ul> : <p className="muted">No readable ingredient list.</p>}
-            </details>
+            </div>)}
           </div>
-        ))}
+        </section>
+
+        <section role="tabpanel" id="comparison-panel-allergens" aria-labelledby="comparison-tab-allergens" hidden={tab !== 'allergens'}>
+          <div className="comparison-grid mt-3">
+            {comparison.products.map((item) => (
+              <div className="comparison-safety" key={item.id}>
+                <h3>{item.name}</h3>
+                <div className="summary-safety mt-2">
+                  <ShieldAlert size={18} aria-hidden="true" />
+                  <div>
+                    {item.warnings.length ? item.warnings.map((reading) => <details className="analysis-reading" key={`${reading.field}:${reading.value}:${reading.basis}`}>
+                      <summary><strong>{reading.field === 'warnings' ? classifyWarning(reading).label : fieldLabels[reading.field]}</strong> · {reading.value}</summary><Evidence catalogue={!!item.product.source} sources={reading.sources} />
+                    </details>) : <p>No allergen or manufacturer warning text was read.</p>}
+                    {(() => {
+                      const detected = matchAllLabelAllergens(item.product.result.readings).ingredients.filter(({ allergy }) =>
+                        !item.warnings.some(({ field, value }) => field === 'declared_allergens' && value.toLowerCase().includes(allergy)));
+                      return detected.length > 0 ? <p className="mt-1"><strong>Detected in ingredients:</strong> {detected.map(({ allergy }) => allergyLabels[allergy]).join(', ')}.</p> : null;
+                    })()}
+                    {item.product.result.conflicts.filter(({ field }) => ['warnings', 'declared_allergens', 'precautionary_allergens'].includes(field)).map(({ field, sources }, index) =>
+                      <details className="analysis-reading" key={`warning:${index}`}><summary>Conflicting {fieldLabels[field].toLowerCase()}</summary><Evidence catalogue={!!item.product.source} sources={sources} /></details>)}
+                    {!item.warnings.some(({ field }) => field === 'declared_allergens') && <p>No separate allergen box was read. Check the original package.</p>}
+                  </div>
+                </div>
+                {!!profile?.allergies.length && <PersonalAllergenAlerts catalogue={!!item.product.source} result={item.allergy} allergies={profile.allergies} limited={item.product.result.issues.length > 0} />}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {hasClaims && <section role="tabpanel" id="comparison-panel-claims" aria-labelledby="comparison-tab-claims" hidden={tab !== 'claims'}>
+          <ClaimComparison products={products} />
+        </section>}
+
+        <section role="tabpanel" id="comparison-panel-price" aria-labelledby="comparison-tab-price" hidden={tab !== 'price'}>
+          <div className="comparison-table-wrap comparison-scroll comparison-scroll--sm" role="region" aria-label={uiText('Price and value')} tabIndex={0}>
+            <table className="data-table comparison-table">
+              <thead><tr><th scope="col">Product</th><th scope="col">Pack</th><th scope="col">Printed MRP</th><th scope="col">Purchase price</th><th scope="col">Per 100</th></tr></thead>
+              <tbody>
+                {products.map((product) => {
+                  const { id, result } = product;
+                  const info = comparisonPrice(product);
+                  const name = productIdentity(result).name;
+                  return <tr key={id}>
+                    <th scope="row">{name}</th>
+                    <td>{info.pack ? `${info.pack.value} ${info.pack.unit}` : <span className="muted">Unavailable</span>}</td>
+                    <td>{info.printed ? money(info.printed.amount, info.printed.currency) : <span className="muted">Unavailable</span>}</td>
+                    <td>{info.purchase ? money(info.purchase.amount, info.purchase.currency) : <span className="muted">Not entered</span>}</td>
+                    <td>{(info.purchase?.per100 ?? info.printed?.per100) !== undefined
+                      ? `${money((info.purchase?.per100 ?? info.printed?.per100)!, (info.purchase ?? info.printed)!.currency)} / 100 ${(info.purchase ?? info.printed)!.unit}`
+                      : <span className="muted">Needs pack size</span>}</td>
+                  </tr>;
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted text-sm mt-2">Printed MRP and purchase price are kept separate. Price per 100 uses one unambiguous pack size in a single currency.</p>
+        </section>
       </div>
-    </Panel>
-    <Panel className="comparison-panel">
-      <h2>{profile ? `Match for ${profile.name}` : 'Match Scores'}</h2>
-      <p className="muted mt-1">Scores describe nutrition preferences. Allergen and manufacturer warnings take priority.</p>
-      <div className="comparison-grid mt-3">
-        {comparison.products.map(({id,name,product,score: comparable}) => {
-          const standalone = comparable?.status === 'scored' ? undefined : foodLensMatch(product.result, profile?.goals ?? []);
-          const score = standalone?.status === 'scored' ? standalone : comparable ?? standalone;
-          const differentBasis = standalone?.status === 'scored' && standalone.basis !== basis;
-          const ring = scoreRing(score?.score ?? null);
-          return <div className="comparison-score" key={id}>
-            <div className="match-score-ring" aria-hidden="true" data-tone={ring.tone}>
-              <svg viewBox="0 0 76 76" aria-hidden="true"><circle className="match-ring-track" cx="38" cy="38" r="34" />
-                <circle className="match-ring-value" cx="38" cy="38" r="34" pathLength="100" strokeDasharray="100"
-                  strokeDashoffset={ring.offset} transform="rotate(-90 38 38)" /></svg><span>{score?.score ?? '—'}</span>
-            </div>
-            <div><h3>{name}</h3>
-              {score ? <><p>{score.status === 'scored' ? <>{score.score}/100 · {nutritionViews[score.basis]}{score.provisional ? ' · Provisional' : ''}</> : score.reason}</p>
-                <p className="muted">{score.completeness.percent}% data completeness</p>
-                {differentBasis && <p className="muted">This score uses a different basis and does not enter the recommendation.</p>}
-                {score.unassessedGoals.length > 0 && <p className="muted">Could not assess: {score.unassessedGoals.map((goal) => goalLabels[goal]).join(', ')}</p>}
-              </> : <p className="muted">No usable comparison basis.</p>}
-            </div>
-          </div>;
-        })}
-      </div>
-      <div className="comparison-recommendation" aria-live="polite">
-        <h3>{comparison.preferred ? `Better match: ${comparison.preferred.name}` : 'No overall recommendation'}</h3>
-        <p>{comparison.reason}</p>
-        {!!comparison.reasons?.length && <ul>
-          {comparison.reasons.map((item) => <li key={item.label}>{item.label}: {amount(item.amount)} {item.unit} versus {amount(item.other)} {item.unit} in {comparison.runnerUp?.name}, a closer fit for this profile.</li>)}
-        </ul>}
-      </div>
-    </Panel>
+    </details>
   </>;
 }

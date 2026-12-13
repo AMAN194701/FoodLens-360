@@ -10,9 +10,7 @@ import type { CoachContext } from './evidence.ts';
 export function permittedTools(context: CoachContext): CoachTool[] {
   return ['ingredient', 'education', ...(context.product ? ['product','claims','alternatives'] as const : []),
     ...(context.product && context.profile ? ['match'] as const : []),
-    ...(context.comparison && context.comparison.length >= 2 ? ['comparison'] as const : []),
-    ...(context.basket ? ['basket'] as const : []), ...(context.proposal ? ['optimization'] as const : []),
-    ...(context.diary && context.profile ? ['diary','trends','contributors','targets'] as const : [])];
+    ...(context.comparison && context.comparison.length >= 2 ? ['comparison'] as const : [])];
 }
 
 function words(text: string) {
@@ -36,7 +34,7 @@ export async function coachTurn(question: string, context: CoachContext, options
   const localQuestion = options.localQuestion ?? localizedQuestion(question);
   const initial = coachPlan(localQuestion);
   if (initial.safety === 'urgent') return { result: { answer: 'Difficulty breathing or throat or tongue swelling after eating can be an emergency. Call your local emergency number now. If you have a prescribed epinephrine auto-injector, follow your emergency plan.' }, ai: false };
-  if (initial.safety === 'medical') return { result: { answer: 'A qualified healthcare professional or registered dietitian can help with this personal health question. I can explain a food label or summarize what your diary contains.' }, ai: false };
+  if (initial.safety === 'medical') return { result: { answer: 'A qualified healthcare professional or registered dietitian can help with this personal health question. I can explain a food label, ingredient, or comparison using your attached FoodLens records.' }, ai: false };
   const namedProfiles = context.knownProfiles?.filter(({name})=>mentions(question,name)) ?? [];
   if (namedProfiles.some(({id})=>id!==context.profile?.id)) {
     return { result: { answer: 'Choose the household profile you meant before asking about that person.' }, ai:false };
@@ -46,14 +44,16 @@ export async function coachTurn(question: string, context: CoachContext, options
   if (namedProducts.some(({id,result})=>!confirmed.some((product)=>product.id===id || product.result===result))) {
     return { result: { answer: 'Choose the product you named, or attach the comparison if you want to discuss several products.' }, ai:false };
   }
-  const followup = nutrientFollowup(question) || /^(?:why\??$|show (?:the )?evidence)/i.test(question);
+  const followup = nutrientFollowup(question)
+    || /^(?:why\??$|show (?:the )?evidence)/i.test(question)
+    || /\b(?:this ingredient|this additive|should i limit it|is it safe|limit this|that ingredient)\b/i.test(question);
   let tool = followup && options.previous && !initial.tool ? options.previous.tool : initial.tool;
   if (followup && options.previous && (!tool || tool === 'education')) tool = options.previous.tool;
   const lookup=nutrientQuestion(localQuestion);
   let query = followup && options.previous && tool === options.previous.tool && !lookup.reference && !nutrientFollowup(question)
     ? `${options.previous.question} ${localQuestion}` : localQuestion;
-  if (/\b(?:he|she|they|my (?:child|wife|husband|son|daughter|partner|mother|father))\b.*\b(?:ate|intake|diary|targets?)\b/i.test(question)) {
-    return { result: { answer: 'Choose the correct household profile before asking about another person’s diet.' }, ai: false };
+  if (/\b(?:he|she|they|my (?:child|wife|husband|son|daughter|partner|mother|father))\b.*\b(?:ate|intake|diet)\b/i.test(question)) {
+    return { result: { answer: 'Choose the correct household profile before asking about another person.' }, ai: false };
   }
   const payload = questionPayload(question, !!options.consent, context);
   let ai = false;

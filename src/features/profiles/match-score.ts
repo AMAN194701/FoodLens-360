@@ -117,26 +117,39 @@ function evaluate(id: Criterion, weight: number, entries: DisplayNutrient[], dis
   return { ...info, impact, amountRange: [combined.low, combined.high], openLow: combined.openLow, openHigh: combined.openHigh, points, sources };
 }
 
+const explanationFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
+
 export function explainCriterion(item: Finding, basis: ScoreBasis, goals: Goal[]) {
   if (item.impact === 'unavailable') {
     return item.reason === 'Conflicting readings' ? 'The scanned readings disagree. Check the original package.'
-      : 'A comparable amount could not be read from the label.';
+      : 'No usable amount on this basis.';
   }
   const { reference, direction } = scoreRules[item.id];
   const [low, high] = item.amountRange;
   const where = basis === 'serving' ? 'per serving' : basis === 'hundred_g' ? 'per 100 g' : 'per 100 mL';
-  const size = high <= reference * 0.05 ? 'small' : low >= reference * 0.2 ? 'large'
+  const size = high <= reference * 0.05 ? 'low' : low >= reference * 0.2 ? 'high'
     : low === high ? 'moderate' : 'uncertain';
-  if (size === 'uncertain') return 'The printed limit leaves the amount uncertain against the scoring reference.';
+  if (size === 'uncertain') return 'The printed range spans across the scoring reference.';
   const goal = goals.find((choice) => goalWeights[choice]?.criterion === item.id);
   const preference = goal ? {
-    high_protein: 'high-protein goal', fitness: 'fitness goal', higher_fibre: 'higher-fibre preference',
-    lower_sugar: 'lower-sugar preference', lower_sodium: 'lower-sodium preference', weight_management: 'weight management goal',
+    high_protein: 'high-protein goal', fitness: 'fitness goal', higher_fibre: 'higher-fibre goal',
+    lower_sugar: 'lower-sugar goal', lower_sodium: 'lower-sodium goal', weight_management: 'weight-management goal',
   }[goal as 'high_protein' | 'fitness' | 'higher_fibre' | 'lower_sugar' | 'lower_sodium' | 'weight_management'] : undefined;
-  const comparison = `This is a ${size} amount ${where} against the scoring reference.`;
-  if (preference && item.impact === 'lowers') return `${comparison} It works against your ${preference}.`;
-  if (preference && item.impact === 'raises') return `${comparison} It fits your ${preference}.`;
-  return `${comparison} The score favours ${direction === 'more' ? 'more' : 'less'} ${item.label.toLowerCase()}.`;
+  const amountText = `${explanationFormat.format(low)} ${item.unit} ${where}`;
+  const refText = `${explanationFormat.format(reference)} ${item.unit} reference`;
+  if (preference && item.impact === 'lowers') {
+    return `${amountText} is ${size} compared with the ${refText} and pulls down your ${preference}.`;
+  }
+  if (preference && item.impact === 'raises') {
+    return `${amountText} is ${size} compared with the ${refText} and supports your ${preference}.`;
+  }
+  if (item.impact === 'raises') {
+    return `${amountText} is ${size} vs. the ${refText} (${direction === 'more' ? 'helpful amount' : 'kept low'}).`;
+  }
+  if (item.impact === 'lowers') {
+    return `${amountText} is ${size} vs. the ${refText} (${direction === 'less' ? 'high for a nutrient to limit' : 'small contribution'}).`;
+  }
+  return `${amountText} is moderate compared with the ${refText}.`;
 }
 
 export function foodLensMatch(result: LabelResult, goals: Goal[], manual: ManualAmount[] = []) {
@@ -157,14 +170,15 @@ function assess(result: LabelResult, goals: Goal[], basis: ScoreBasis, manual: M
     const weight = scoreRules[id].baseWeight + adjustments.reduce((sum, item) => sum + (item.criterion === id ? item.add : 0), 0)
       + (goals.includes('micronutrients') && micronutrients.includes(id) ? 1 : 0);
     if (!weight) return [];
-    if (micronutrients.includes(id) && !result.nutrients.some((entry) => entry.id === id || (id === 'vitamin_d' && /^vitamin_d[23]$/.test(entry.id)))
-        && !manual.some((entry) => entry.id === id)) return [];
     const disputes = usableBasis ? result.nutrientConflicts.flatMap(({ sources }) =>
       sources.some((source) => source.id === id || (id === 'vitamin_d' && /^vitamin_d[23]$/.test(source.id)))
         && nutrientView(sources, basis, conversion).length ? sources : []) : [];
     const density = serving?.unit === 'g' ? 'hundred_g' : 'hundred_ml';
     const correction = usableBasis ? [...manual].reverse().find((entry) => entry.id === id && (entry.basis === basis
       || (serving && [entry.basis, basis].includes('serving') && [entry.basis, basis].includes(density)))) : undefined;
+    if (micronutrients.includes(id)
+        && !entries.some((entry) => entry.id === id || (id === 'vitamin_d' && /^vitamin_d[23]$/.test(entry.id)))
+        && !disputes.length && !correction) return [];
     const factor = !correction || correction.basis === basis || !serving ? 1
       : basis === 'serving' ? serving.amount / 100 : 100 / serving.amount;
     return evaluate(id, weight, entries, disputes, correction && { ...correction, value: correction.value * factor });

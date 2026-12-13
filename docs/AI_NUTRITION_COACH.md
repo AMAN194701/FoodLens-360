@@ -1,6 +1,15 @@
-# Evidence-grounded AI Nutrition Coach
+# Personalized Nutrition & Meal Planner (AI Nutrition Coach)
 
-Shoppers need to ask follow-up questions about what FoodLens already knows. Generic answers may miss the exact product, preparation basis, actual purchase price, or gaps in a food diary. The coach reads the selected FoodLens records and keeps the original meaning of each value.
+The AI Nutrition Coach guides shoppers and households through a structured 3-step questionnaire (`Your Goal`, `Your Lifestyle`, `Available Foods`, with optional `Advanced options`) and generates a practical, affordable 7-day Indian meal planner (with multi-week rotation and periodic review checkpoints up to 3 months) shaped by goals, living setup, cooking access, food availability, allergies, and budget. Step 1 uses large goal cards plus optional age/height/weight and planner duration; Step 2 keeps only dietary preference, cooking access, daily budget, allergies and health considerations visible (activity level, lifestyle, living arrangement, meal frequency and timings sit under Advanced options with sensible defaults); Step 3 offers searchable familiar-food chips, custom foods and eligible saved scans, ending in one prominent **Generate My Meal Plan** button. Meal cards initially show only slot, timing, portion and Replace Meal; nutrition estimates, explanations and swaps stay in expandable details. All numeric fields use the text-backed `NumericField` component, so keyboard typing, deletion, pasting and decimals behave normally. Exports are genuine multi-page A4 PDFs, localized in English, Hindi and Gujarati.
+
+## Architecture
+
+1. **Interactive Questionnaire & Profile Reuse**: Pre-fills goals, dietary preferences, and food allergies from the active Household Profile in `ProfileProvider` while keeping all preferences editable and optional biometrics skippable.
+2. **Food Availability & Packaged Scan Integration**: Lets users pick household staples across Indian categories (grains, pulses, dairy, produce, nuts/seeds, eggs, meat/fish), add custom foods, and attach compatible saved FoodLens packaged scans via `AskCoach`.
+3. **Deterministic Validation (`shared/planner-engine.ts`)**: Filters all dishes locally against the 14 canonical FoodLens allergens, dietary preference (`vegetarian`, `non_vegetarian`, `eggetarian`, `vegan`, `jain`), cooking facilities, dislikes, minor age safeguards (`< 18`), and clinical review notices before generating or displaying a plan.
+4. **Optional Consent-Gated Gemini Personalization (`POST /api/planner`)**: Disabled by default. When explicitly enabled online, only safe planning categories and **locally filtered `permittedMeals`** IDs are sent to the Cloudflare Worker (`worker/planner.ts`). Allergies, names, age/height/weight, health considerations, and raw photos stay strictly in the browser. Any invalid schema, unsafe ID, network failure, or quota limit falls back seamlessly to the local deterministic planner.
+5. **Planner Review & Local Persistence (`src/features/coach/planner-store.ts`, `src/features/coach/planner-pdf.ts`)**: Supports Monday–Sunday navigation, inline single-meal replacement, practicality feedback adjustments, printing, client-side multilingual A4 PDF download (`FoodLens360-Weekly-Meal-Plan.pdf`), and workspace-scoped local storage without automatic cloud upload.
+
 
 ## Architecture
 
@@ -13,7 +22,7 @@ flowchart TD
     Gemini --> Gate[Validate topic against attached contexts]
     Consent -->|No| Gate
     Gate --> Tool[Run one read-only browser tool]
-    Tool --> Engines[Existing label, profile, comparison, claims, basket and diary engines]
+    Tool --> Engines[Existing label, profile, comparison and claims engines]
     Engines --> Render[Render structured facts, sources and limitations]
     Render --> History[Optional workspace-scoped local history]
 ```
@@ -30,15 +39,13 @@ The existing REST integration uses `generateContent` with a two-field structured
 | Comparison | Existing comparison, compatible measurement bases, original readings, printed MRP, entered prices, profile scores and differences. |
 | Alternatives | Existing saved scans and unexpired catalogue results, reranked by the existing eligibility and safety logic. Source links preserve Open Food Facts attribution. Use the scanner to make a new catalogue request. |
 | Claims | Existing regulatory assessment and calculations. Official rule links and original wording are preserved. |
-| Basket, optimization | Current basket and attached proposal from the existing solver. Known subtotals remain distinct from complete prices. The coach links to the basket for optimizing or applying proposals. |
-| Intake, trends, contributors, targets | The explicitly selected household profile and date. Existing analytics retain bounds, coverage and absent diary days. |
 | Nutrition education | Reviewed nutrient or ingredient library. Missing references cause the coach to abstain. |
 
 The context selector defines which records can be read. The current scan and solver proposal can be attached using their source-screen buttons. These handoffs use browser memory and expire on refresh. Follow-ups can reuse the previous topic locally and replace the requested nutrient. Specific amount questions return only matching readings and identify missing or conflicting label evidence. Explicit zero remains a reading. Ambiguous requests ask for the nutrient name. If a relevant product, profile or date is missing, the coach requests clarification. Per-answer limits bound displayed evidence. Built-in links go to fixed routes. Clicking a route leaves any saving, price changes, external lookup and optimization approval to the source screen.
 
 ## Privacy and security
 
-- Default use is local. Users may select a product, comparison, basket, proposal, profile or diary independently. Neither attached records nor chat history are transmitted. The separate, revocable session control sends the current typed question and available topic names only. Users should keep private details out of submitted text. Cloud sync consent does not enable this control.
+- Default use is local. Users may select a product, comparison, or profile independently. Neither attached records nor chat history are transmitted. The separate, revocable session control sends the current typed question and available topic names only. Users should keep private details out of submitted text. Cloud sync consent does not enable this control.
 - History defaults to disabled. The versioned browser store saves up to eight conversations and 12 question-and-answer pairs per conversation per workspace. It can be renamed, cleared, disabled or deleted. Saved responses retain text and are historical, so ask again for current evidence. The in-memory state resets at sign-out or account switch.
 - The Worker accepts only same-origin JSON requests from the app, with a 600-character question, an allowlisted topic list and a 4 KiB body limit. It uses the existing Worker-only Gemini secret and a fixed provider endpoint. CORS checks limit browser origins. Guest access is deliberately available, so deployment-scale abuse protection still requires infrastructure-level limits. The current per-isolate throttle allows six requests per client and 30 per isolate per minute.
 - One provider call uses a nine-second timeout and up to 160 output tokens. Cancelling drops the outstanding request where possible. Quota, network and validation failures use the local response. The client observes provider cooldowns. Requests use no account cookies, and application logging excludes coach question text, evidence and model outputs.
@@ -63,6 +70,6 @@ Regression tests also exercise invalid request fields, unapproved tool choices, 
 ## Remaining limits and next steps
 
 - Local phrasing, date interpretation and nutrient aliases cover tested English, Hindi and Gujarati questions. Specific dates can be selected directly. More varied natural-language questions may need clarification or optional Gemini interpretation.
-- Historical trends summarize the supported recorded period. The dashboard is the place to inspect full charts, entries and targets. Conversation history saves readable text without interactive citations or records.
+- Specific portion questions (`in 30 g`, `per serving`, etc.) use shared portion calculations cleanly without assuming unverified density or prepared bases. Conversation history saves readable text without interactive citations or records.
 - The coach offers reviewed education where the local library has coverage. It does not search the web or infer missing nutrient amounts, prices or product availability.
 - Test a held-out set with successful live Gemini responses before the expo. Measure routing errors, refusals, provider latency and quotas separately from local computation. Review safety phrasing and validate real-label examples with a reviewer.

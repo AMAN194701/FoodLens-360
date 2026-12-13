@@ -3,16 +3,17 @@ import { workspaceKey } from '../cloud/policy';
 import { historyKey,parseHistory } from '../cloud/history';
 import { catalogueLifetime } from './catalogue-cache';
 import { useLanguage } from '../i18n/LanguageProvider';
-import { LogAction } from '../nutrition/LogAction';
 import type { NutritionProfile } from '../profiles/profiles';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Package, Search } from 'lucide-react';
 import { Panel } from '../../components/ui';
+import { Select } from '../../components/Select';
 import { categoryPattern } from '../../../shared/catalogue';
 import type { CatalogueItem } from '../../../shared/catalogue';
-import { lookupCatalogue } from './catalogue-client';
-import { AddToBasket } from '../basket/AddToBasket';
+import { cachedCatalogue, lookupCatalogue } from './catalogue-client';
+import { AskCoach } from '../coach/handoff';
+import { foodLensMatchOnBasis } from '../profiles/match-score';
 import { nutritionViews } from '../../../shared/result-view';
 import { cleanNutrientName } from '../../../shared/nutrients';
 import { fieldLabels } from '../../../shared/packaged-food';
@@ -25,7 +26,25 @@ import type { SuccessfulScan } from '../comparison/store';
 import { inferredCategory, lookupBarcode, rankAlternatives } from './rank';
 import type { Candidate } from './rank';
 
-const label = (tag: string) => tag.replace(/^en:/,'').replaceAll('-',' ');
+const categoryLabels: Record<string, string> = {
+  'en:biscuits': 'Biscuits & crackers',
+  'en:breakfast-cereals': 'Breakfast cereals',
+  'en:fruit-juices': 'Fruit juices',
+  'en:yogurts': 'Yogurt & curd',
+  'en:instant-noodles': 'Instant noodles',
+  'en:chocolates': 'Chocolates & confectionery',
+  'en:protein-powders': 'Protein & nutrition powders',
+  'en:snacks': 'Savoury snacks',
+  'en:breads': 'Breads & bakery',
+};
+const categoryOptions = Object.entries(categoryLabels).map(([tag, name]) => ({ tag, name }));
+
+function friendlyCategory(tag: string) {
+  if (Object.hasOwn(categoryLabels, tag)) return categoryLabels[tag]!;
+  const clean = tag.replace(/^en:/, '').replaceAll('-', ' ').trim();
+  return clean ? clean[0]!.toUpperCase() + clean.slice(1) : '';
+}
+
 const format = new Intl.NumberFormat('en',{maximumSignificantDigits:4});
 export const catalogueLicense = 'https://opendatacommons.org/licenses/odbl/1-0/';
 const imageLicense = 'https://creativecommons.org/licenses/by-sa/3.0/';
@@ -49,7 +68,8 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
   const [saved,setSaved]=useState<Candidate[]>([]);
   const defaultCategory = inferredCategory(scan);
   const code = lookupBarcode(scan);
-  const [category,setCategory] = useState(defaultCategory);
+  const [choice,setChoice] = useState(defaultCategory ? (Object.hasOwn(categoryLabels, defaultCategory) ? defaultCategory : 'custom') : '');
+  const [customCategory,setCustomCategory] = useState(defaultCategory && !Object.hasOwn(categoryLabels, defaultCategory) ? friendlyCategory(defaultCategory) : '');
   const [evaluated,setEvaluated] = useState('');
   const [identified,setIdentified] = useState<CatalogueItem>();
   const [external,setExternal] = useState<CatalogueItem[]>([]);
@@ -67,14 +87,29 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
   const {products,change} = useComparison();
   const {activeProfile} = useProfiles();
   const selectedProfile=profile===undefined?activeProfile:profile;
-  const selected = category.trim().toLowerCase().replace(/\s+/g,'-').replace(/^(?!en:)/,'en:');
-  const eligible = categoryPattern.test(selected) && selected.length <= 90;
-  const ranked = evaluated ? rankAlternatives(scan,[...products.filter((item)=>!item.source || Date.now()-item.source.retrieved<catalogueLifetime),...saved,...external],evaluated,
-    selectedProfile ?? {goals:['balanced'],allergies:[]}) : undefined;
+  const activeProfileValue = selectedProfile ?? {goals:['balanced'],allergies:[]};
+  const rawCategory = choice === 'custom' ? customCategory : choice;
+  const selected = rawCategory.trim().toLowerCase().replace(/\s+/g,'-').replace(/^(?!en:)/,'en:');
+  const eligible = !!rawCategory.trim() && categoryPattern.test(selected) && selected.length <= 90;
+  const cached = evaluated ? cachedCatalogue(evaluated) : [];
+  const pool = [...products.filter((item)=>!item.source || Date.now()-item.source.retrieved<catalogueLifetime),...saved,...cached,...external];
+  const ranked = evaluated ? rankAlternatives(scan,pool,evaluated,activeProfileValue) : undefined;
+  const sourceScore = evaluated ? foodLensMatchOnBasis(scan, activeProfileValue.goals, 'hundred_g') : undefined;
+  const sourceScoreMl = evaluated ? foodLensMatchOnBasis(scan, activeProfileValue.goals, 'hundred_ml') : undefined;
+  const sourceMissingNutrition = sourceScore?.status !== 'scored' && sourceScoreMl?.status !== 'scored';
 
   function update(next: string) {
     active.current?.abort();
-    setCategory(next);
+    if (Object.hasOwn(categoryLabels, next)) {
+      setChoice(next);
+      setCustomCategory('');
+    } else if (!next) {
+      setChoice('');
+      setCustomCategory('');
+    } else {
+      setChoice('custom');
+      setCustomCategory(friendlyCategory(next));
+    }
     setEvaluated('');
     setExternal([]);
     setLoading(false);
@@ -82,7 +117,7 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
   }
 
   async function search() {
-    if (!eligible && (!code || category.trim())) { setMessage('Enter an English Open Food Facts category, such as breakfast-cereals.'); return; }
+    if (!eligible && (!code || rawCategory.trim())) { setMessage('Choose a food category or enter one such as breakfast cereals.'); return; }
     active.current?.abort();
     const requested = eligible ? selected : '';
     const controller = new AbortController();
@@ -100,13 +135,13 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
       setExternal(candidates);
       if (matched) setIdentified(matched);
       if (retryAfter) setCooldown(retryAfter*1000);
-      if (error) setMessage(error);
+      if (error) setMessage(`${error} Saved scans and cached records remain available.`);
       else {
         if (!requested) setMessage(matched ? 'Review the barcode match, then choose the category that fits your package.'
-          : 'No identity was confirmed by barcode. Confirm or enter the category printed on your package.');
+          : 'No identity was confirmed by barcode. Choose the category that matches your package.');
       }
     } catch {
-      if (!controller.signal.aborted) setMessage('Open Food Facts could not be reached. Saved scans can still be evaluated.');
+      if (!controller.signal.aborted) setMessage('Catalogue temporarily unavailable. Saved scans and cached records are still checked.');
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
@@ -117,20 +152,38 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
       <h2>{uiText("Better alternatives for you")}</h2>
       <p className="muted mt-1">Compare your saved scans and India-tagged catalogue records. An India tag does not confirm local stock. Only barcode and category are sent for lookup.</p>
       <form className="comparison-toolbar mt-3" onSubmit={(event)=>{event.preventDefault();void search();}}>
-        <label className="field-label">{uiText("Comparable category")}<input className="field" value={category} maxLength={85} placeholder="e.g. biscuits" onChange={(event)=>update(event.target.value)} />
-        </label>
+        <div className="flex flex-wrap gap-3 items-end">
+          <label className="field-label">{uiText("Comparable category")}
+            <Select aria-label={uiText("Comparable category")} value={choice} onChange={(event)=>{
+              const next = event.target.value;
+              active.current?.abort();
+              setChoice(next);
+              setEvaluated('');
+              setExternal([]);
+              setLoading(false);
+              setMessage('');
+            }}>
+              <option value="">Choose a category</option>
+              {categoryOptions.map(({ tag, name }) => <option key={tag} value={tag}>{name}</option>)}
+              <option value="custom">Other category…</option>
+            </Select>
+          </label>
+          {choice === 'custom' && (
+            <label className="field-label">Category name<input className="field" value={customCategory} maxLength={85} placeholder="e.g. Oatmeal" onChange={(event)=>update(event.target.value)} /></label>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           <button className="button primary" disabled={loading || !!cooldown} type="submit"><Search size={17} aria-hidden="true" />{uiText("Find alternatives")}</button>
           {loading && <button className="button secondary" type="button" onClick={()=>{active.current?.abort();setLoading(false);}}>Cancel lookup</button>}
         </div>
       </form>
-      <p className="muted mt-1">{defaultCategory ? 'Confirm or correct the category before searching.' : 'Choose the category that matches the package.'}
+      <p className="muted mt-1">{defaultCategory ? `Suggested from your scan: ${friendlyCategory(defaultCategory)}. Confirm or change it above before searching.` : 'Choose the category that matches the package.'}
         {code && ' You can look up the printed barcode to find category suggestions.'}</p>
       {identified && <div className="comparison-original">
         <p>Catalogue barcode match: <a className="text-link" href={identified.source.url} target="_blank" rel="noreferrer">{productIdentity(identified.result).name}</a>.
           Verify the variant on your package before choosing a category.</p>
         <div className="flex flex-wrap gap-2 mt-2">{identified.source.categories.slice(-8).reverse().map((tag)=>
-          <button className="button secondary" type="button" key={tag} onClick={()=>update(tag)}>{label(tag)}</button>)}</div>
+          <button className="button secondary" type="button" key={tag} onClick={()=>update(tag)}>{friendlyCategory(tag)}</button>)}</div>
       </div>}
       <p className="muted mt-2" role="status">{uiText(loading ? 'Checking the catalogue…' : message)}</p>
       {!loading && ranked && (ranked.items.length ? <>
@@ -156,8 +209,7 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
                 if ('photoCount' in product) change({type:'save',product});
                 else change({type:'save',product:{...product,photoCount:1}});
               }}>{added ? 'In comparison' : 'Add to comparison'}</button>
-              <AddToBasket product={'photoCount' in product ? product : {...product,photoCount:1}} />
-              <LogAction product={'photoCount' in product ? product : {...product,photoCount:1}} profile={profile===null?'unassigned':profile?.id} />
+              <AskCoach attachment={{ product: 'photoCount' in product ? product : {...product,photoCount:1} }}>Ask Coach</AskCoach>
               <Link to="/comparison" className="text-link">View comparison</Link>
             </div>
           </article>;
@@ -165,7 +217,13 @@ export function Alternatives({ scan, profile }: { scan: SuccessfulScan; profile?
         {limit < ranked.items.length && <button className="button secondary mt-3" type="button" onClick={()=>setLimit(limit+3)}>View More</button>}
       </> : <div className="comparison-original">
         <h3>{uiText("No sufficiently supported alternatives found.")}</h3>
-        <p className="muted">Try comparing another scanned product, or review the category and search again.</p>
+        <p className="muted">
+          {sourceMissingNutrition ? 'This scan lacks enough comparable nutrition evidence (such as protein, fibre, added sugars, sodium, and saturated fat) to verify a better match.'
+            : Object.keys(ranked.rejected).every((reason) => /allergy|warning|cross-contact/i.test(reason)) && Object.keys(ranked.rejected).length > 0
+              ? 'Available candidates were excluded due to allergy conflicts, unresolved safety evidence, or consumption warnings.'
+              : message ? 'No comparable saved or cached alternatives qualified.'
+                : 'No comparable products in this category met your profile criteria and safety checks. Try comparing another scan or changing the category.'}
+        </p>
         <Link to="/comparison" className="text-link">Compare another scanned product</Link>
       </div>)}
       {!loading && ranked && !!Object.keys(ranked.rejected).length && <details className="comparison-original"><summary>Why some candidates were excluded</summary>

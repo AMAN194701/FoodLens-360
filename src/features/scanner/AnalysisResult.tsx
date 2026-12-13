@@ -3,7 +3,7 @@ import { DetailPanels } from '../../components/DetailPanels';
 import { useId, useState } from 'react';
 import { AlertTriangle, ChevronRight, CookingPot, FlaskConical, Info, Leaf, Megaphone, Package, Pill, Wheat, Zap } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { fieldLabels } from '../../../shared/packaged-food';
+import { confirmSamePackage, fieldLabels } from '../../../shared/packaged-food';
 import type { Analysis, Reading } from '../../../shared/packaged-food';
 import { cleanNutrientName, nutrientCategories } from '../../../shared/nutrients';
 import type { Nutrient } from '../../../shared/nutrients';
@@ -14,10 +14,13 @@ import { IngredientIntelligence } from './IngredientIntelligence';
 import { ProductSummary } from './ProductSummary';
 import type { SuccessfulScan } from '../comparison/store';
 import { ProfileLabelCheck } from '../profiles/ProfileLabelCheck';
+import { matchAllLabelAllergens } from '../profiles/allergen-match';
+import { allergyLabels } from '../profiles/profiles';
+import { classifyWarning } from '../../../shared/warnings';
 
 type Field = Reading['field'];
 
-const packageFields: Field[] = ['product_name', 'brand', 'variant', 'barcode', 'serving_size', 'mrp', 'package_weight', 'expiry_date'];
+const packageFields: Field[] = ['product_name', 'brand', 'variant', 'product_category', 'barcode', 'serving_size', 'mrp', 'package_weight', 'mfg_date', 'expiry_date'];
 const safetyFields: Field[] = ['declared_allergens', 'precautionary_allergens', 'warnings'];
 const allergenUnavailable = 'Allergens not assessed. Check the original package before relying on this scan.';
 
@@ -40,46 +43,64 @@ const qualityAdvice = {
 
 const nextStep = {
   different_products: 'These photos appear to show different products. Remove the other photos and scan each product separately.',
-  uncertain: 'These photos could not be confirmed as the same package. If you took them of the same package, confirm to review each photo’s readings separately. Otherwise, remove unrelated photos and scan each package separately.',
+  uncertain: 'These photos could not be confirmed automatically as the same package. If you took them of the same package, confirm to combine their readings into one product analysis. Otherwise, remove unrelated photos and scan each package separately.',
   unreadable: 'No label values could be read. Retake a clear photo of the front, nutrition panel, or ingredients.',
 };
 
-export function AnalysisResult({ result, photoCount }: { result: Analysis; photoCount: number }) {
+export function AnalysisResult({ result, photoCount, onConfirm }: { result: Analysis; photoCount: number; onConfirm?: (merged: Extract<Analysis, { status: 'success' }>) => void | Promise<void> }) {
   const {t:uiText}=useLanguage();
-  const [confirmed, setConfirmed] = useState<Analysis>();
+  // Fallback only: when the parent does not adopt the merged result (e.g. saved history),
+  // show the unified analysis locally, keyed to the exact uncertain result that was confirmed.
+  const [localConfirmed, setLocalConfirmed] = useState<{ from: Analysis; merged: Extract<Analysis, { status: 'success' }> }>();
+  const [confirming, setConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
+  const shown: Analysis = localConfirmed && localConfirmed.from === result ? localConfirmed.merged : result;
+
+  async function confirmSamePackagePhotos() {
+    if (result.status !== 'uncertain' || confirming) return;
+    const merged = confirmSamePackage(result.sources, result.issues);
+    setConfirmError('');
+    try {
+      // The parent persists first (IndexedDB for drafts) and only then adopts the
+      // merged record; the unified view appears solely after that succeeds.
+      if (onConfirm) {
+        setConfirming(true);
+        await onConfirm(merged);
+      }
+      setLocalConfirmed({ from: result, merged });
+    } catch {
+      setConfirmError('The confirmed result could not be saved on this device. Your photos are unchanged — reopen the draft and try confirming again.');
+    } finally {
+      setConfirming(false);
+    }
+  }
 
   return (
     <section className="panel analysis-result" aria-label={uiText("Packaged food analysis")}>
-      {result.status === 'success' ? (
+      {shown.status === 'success' ? (
         <>
           <h2>{uiText("Label analysis")}</h2>
           <p className="muted mt-2">Read from your package photos.</p>
-          {photoCount > 1 && <p className="muted mt-1">Details from matching photos are shown together. Open a reading to see its source.</p>}
-          <ResultSections result={result} scan={result} order={result.summaryOrder} limited={result.issues.length > 0} />
+          {shown.userConfirmed && <p className="muted mt-1" role="status">{uiText("You confirmed these photos show the same package. Details from every photo are combined into one analysis below; open a reading to see its source photo.")}</p>}
+          {photoCount > 1 && !shown.userConfirmed && <p className="muted mt-1">Details from matching photos are shown together. Open a reading to see its source.</p>}
+          <ResultSections result={shown} scan={shown} order={shown.summaryOrder} limited={shown.issues.length > 0} />
         </>
       ) : (
         <>
-          <h2>{result.status === 'different_products' ? 'Scan products separately' : 'Check your photos'}</h2>
-          <p className="muted mt-2">{nextStep[result.status]}</p>
-          {(result.status !== 'uncertain' || confirmed !== result) && <p className="muted mt-2">{uiText(allergenUnavailable)}</p>}
-          {result.status === 'uncertain' && (confirmed === result ? (
+          <h2>{shown.status === 'different_products' ? 'Scan products separately' : 'Check your photos'}</h2>
+          <p className="muted mt-2">{uiText(nextStep[shown.status])}</p>
+          <p className="muted mt-2">{uiText(allergenUnavailable)}</p>
+          {shown.status === 'uncertain' && (
             <>
-              <p className="muted mt-2" role="status">You confirmed the photos. We’ll show the readings from each photo separately.</p>
-              {result.sources.map((source) => (
-                <section key={source.photo} className="analysis-group" aria-label={`Photo ${source.photo} readings`}>
-                  <h3 className="font-semibold">Photo {source.photo}</h3>
-                  <ResultSections result={source} limited />
-                </section>
-              ))}
+              <button type="button" className="button primary mt-3" disabled={confirming} aria-busy={confirming} onClick={() => void confirmSamePackagePhotos()}>{uiText("Confirm same package")}</button>
+              {confirmError && <p className="upload-errors" role="alert">{uiText(confirmError)}</p>}
             </>
-          ) : (
-            <button type="button" className="button primary mt-3" onClick={() => setConfirmed(result)}>Confirm same package</button>
-          ))}
+          )}
         </>
       )}
-      {result.issues.length > 0 && (
+      {shown.issues.length > 0 && (
         <ul className="upload-errors">
-          {result.issues.map(({ photo, quality }) => <li key={photo}>Photo {photo} · {quality}. {qualityAdvice[quality]}</li>)}
+          {shown.issues.map(({ photo, quality }) => <li key={photo}>Photo {photo} · {quality}. {qualityAdvice[quality]}</li>)}
         </ul>
       )}
     </section>
@@ -193,6 +214,8 @@ function visibleFields(fields: Field[], result: LabelResult) {
 function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult }) {
   const {t:uiText}=useLanguage();
   const visible = visibleFields(fields, result);
+  const allAllergens = matchAllLabelAllergens(result.readings);
+  const hasIngredientList = result.readings.some(({ field }) => field === 'ingredients');
   return (
       <dl>{visible.map((field) => {
         const readings = deduplicateReadings(result.readings.filter((reading) => reading.field === field));
@@ -202,13 +225,19 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
             <dt>{uiText(fieldLabels[field])}</dt>
             <dd>
               {!readings.length && !conflicts.length && <p className="muted">
-                {uiText(field === 'declared_allergens' ? allergenUnavailable : 'Precautionary statements unavailable. Check the original package.')}
+                {field === 'declared_allergens'
+                  ? (allAllergens.ingredients.length
+                    ? `No separate allergen box was read. Found in ingredients: ${allAllergens.ingredients.map(({ allergy }) => uiText(allergyLabels[allergy])).join(', ')}. Check the original package.`
+                    : hasIngredientList && !allAllergens.incomplete
+                      ? 'No separate allergen box was read; none of the 14 tracked allergens matched the readable ingredients. Check the original package.'
+                      : uiText(allergenUnavailable))
+                  : 'Precautionary statements unavailable. Check the original package.'}
               </p>}
               {['product_name', 'brand', 'variant', 'barcode', 'package_weight'].includes(field) && readings.length > 1
                 && <p className="muted">Sources differ. Check the original package.</p>}
               {readings.map((reading, index) => (
                 <div className="analysis-reading" key={index}>
-                  <span>{reading.value}{reading.unit && ` ${reading.unit}`}</span>
+                  <span>{field === 'warnings' ? `${classifyWarning(reading).label}: ` : ''}{reading.value}{reading.unit && ` ${reading.unit}`}</span>
                   {reading.basis && <span className="muted"> · {reading.basis}</span>}
                   <Evidence sources={reading.sources} />
                 </div>

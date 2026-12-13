@@ -11,11 +11,6 @@ export function coachDisplay(language:Language,text:string) {
   if(match?.[1] && match[2]) return `${t('The amount of {nutrient} is unavailable.',{nutrient:t(match[1])})} ${t(match[2])}`;
   match=text.match(/^(Provisional )?Match Score: (\d+)\/100\.$/);
   if(match?.[2]) return t(match[1]?'Provisional Match Score: {score}/100.':'Match Score: {score}/100.',{score:formats(language).number(Number(match[2]))});
-  match=text.match(/^Recorded nutrition · (\d+) of (\d+) days logged\.$/);
-  if(match?.[1] && match[2]) return t('Recorded nutrition · {logged} of {days} days logged.',{logged:match[1],days:match[2]});
-  match=text.match(/^([^:]+): (.+) · (\d+) of (\d+) entries\.$/);
-  if(match?.[1] && match[2] && match[3] && match[4]) return t('{nutrient}: {amount} · {covered} of {total} entries.',
-    {nutrient:t(match[1]),amount:match[2],covered:match[3],total:match[4]});
   match=text.match(/^(Protein|Fibre|Total sugars|Added sugars|Sodium|Fat|Carbohydrates|Energy|Calcium|Iron): (.+?) · (.+)$/);
   if(match?.[1] && match[2] && match[3]) return `${t(match[1])}: ${match[2]} · ${t(match[3])}`;
   return t(text);

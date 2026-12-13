@@ -2,7 +2,7 @@ import { useLanguage } from '../features/i18n/LanguageProvider';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { CircleUserRound, Lock, Plus, Users } from 'lucide-react';
-import { IconTile, Panel } from '../components/ui';
+import { EmptyState, IconTile, PageHeading, Panel, StatusPill } from '../components/ui';
 import { ProfileAvatar } from '../features/profiles/ProfileAvatar';
 import { resizeProfilePicture } from '../features/profiles/profile-picture';
 import { imageAccept } from '../features/scanner/images';
@@ -20,17 +20,29 @@ export function Profile() {
 
   return (
     <>
-      <header className="household-header">
-        <div><h1 className="page-title">{uiText("Household profiles")}</h1><p className="muted mt-1">{uiText("Keep separate nutrition goals and allergies for each person.")}</p></div>
-        <button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}>
-          <Plus size={17} aria-hidden="true" /> {uiText("Add Profile")}</button>
-      </header>
+      <PageHeading
+        title={uiText("Household profiles")}
+        actions={(store.profiles.length > 0 || editor) ? (
+          <button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}>
+            <Plus size={17} aria-hidden="true" /> {uiText("Add Profile")}
+          </button>
+        ) : undefined}
+      >
+        {uiText("Keep separate nutrition goals and allergies for each person.")}
+      </PageHeading>
       <div className="household-toolbar">
         {store.profiles.length > 0 && <ProfileSelector />}
-        <p className="muted household-privacy"><Lock size={16} aria-hidden="true" /> Pictures stay on this device. Profile details stay local unless you choose to sync them in Account Settings.</p>
+        <p className="muted household-privacy text-sm"><Lock size={15} aria-hidden="true" /> Pictures and profile preferences stay on this device unless you sync them in Account Settings.</p>
       </div>
       {storageUnavailable && <p className="muted mt-2" role="alert">{uiText("Browser storage is unavailable. The last saved profiles are still shown when available.")}</p>}
-      {!store.profiles.length && !editor && <Panel className="household-empty"><IconTile icon={Users} /><p>Add a profile to personalize your label checks.</p></Panel>}
+      {!store.profiles.length && !editor && (
+        <EmptyState
+          icon={Users}
+          title="No household profiles yet"
+          description="Add a profile to personalize Match Scores and highlight allergen conflicts on every scan."
+          actions={<button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}><Plus size={17} aria-hidden="true" /> {uiText("Add Profile")}</button>}
+        />
+      )}
       <p className="muted" role="status">{message}</p>
       {editor && (editor.mode === 'create' || selected) && (
         <ProfileEditor key={selected?.id ?? 'create'} profile={selected} onCancel={() => setEditor(undefined)}
@@ -40,14 +52,16 @@ export function Profile() {
         <div className="profile-card-list" aria-label={uiText("Saved profiles")}>
           {store.profiles.map((profile) => (
             <Panel key={profile.id} className={`household-card ${store.activeId === profile.id ? "household-active" : ""}`}>
-              <div className="flex items-center gap-3">
-                <ProfileAvatar name={profile.name} picture={profile.picture} />
-                <div className="min-w-0 break-words">
-                  <h3 className="font-semibold">{profile.name}</h3>
-                  <p className="muted">{store.activeId === profile.id ? 'Active profile' : 'Saved profile'}</p>
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <ProfileAvatar name={profile.name} picture={profile.picture} />
+                  <div className="min-w-0 break-words">
+                    <h3 className="font-semibold">{profile.name}</h3>
+                    <p className="muted text-sm">{profile.allergies.length} {profile.allergies.length === 1 ? 'allergy' : 'allergies'} tracked</p>
+                  </div>
                 </div>
+                <StatusPill tone={store.activeId === profile.id ? 'good' : 'neutral'}>{store.activeId === profile.id ? 'Active' : 'Saved'}</StatusPill>
               </div>
-              <p className="muted mt-2">{profile.allergies.length} {profile.allergies.length === 1 ? 'allergy' : 'allergies'} selected</p>
               {profile.goals.length > 0 && <ul className="household-goals" aria-label="Saved goals">
                 {profile.goals.map((goal) => <li key={goal}>{uiText(goalLabels[goal])}</li>)}
               </ul>}

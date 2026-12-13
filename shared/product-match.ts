@@ -86,9 +86,25 @@ export function matchProducts(photos: PhotoIdentity[]) {
 
       const bothVariants = !!a.variant && !!b.variant && a.variant === b.variant;
       const namedMatch = nameAndBrand && (bothVariants || (!a.variant && !b.variant));
+      // A link named from either side describes a shared visible mark. Contradictory
+      // identity evidence above has already blocked the pair before this can connect it.
       const visualMatch = left.links.some((link) => link.photo === right.photo)
-        && right.links.some((link) => link.photo === left.photo);
-      if (sameBarcode || namedMatch || visualMatch) {
+        || right.links.some((link) => link.photo === left.photo);
+      // A shared brand alone never establishes identity — different products commonly
+      // share one. A same or contained product name (the shorter form carrying at least
+      // two words, e.g. a cropped "Women Plus" on a back panel) with no conflicting
+      // variant does. Missing fields are not contradictions; they leave the pair for
+      // the user's one-tap confirmation instead of an automatic merge.
+      const wordCount = (value: string) => value.split(' ').filter(Boolean).length;
+      const shorterName = a.product_name && b.product_name
+        ? (a.product_name.length <= b.product_name.length ? a.product_name : b.product_name) : undefined;
+      const containedName = !!shorterName && !!a.product_name && !!b.product_name
+        && a.product_name !== b.product_name && wordCount(shorterName) >= 2
+        && (contained(a.product_name, b.product_name) || contained(b.product_name, a.product_name));
+      const sharedName = sameName || containedName;
+      const partialMatch = sharedName
+        && (!a.variant || !b.variant || a.variant === b.variant);
+      if (sameBarcode || namedMatch || visualMatch || partialMatch) {
         connections.get(left.photo)?.add(right.photo);
         connections.get(right.photo)?.add(left.photo);
       }

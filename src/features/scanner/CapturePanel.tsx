@@ -9,6 +9,7 @@ import { IconTile, Panel } from '../../components/ui';
 import { CameraPreview } from './CameraPreview';
 import { PackagedAnalysis } from './PackagedAnalysis';
 import type { ScanAction } from './PackagedAnalysis';
+import { maxPhotos } from '../../../shared/packaged-food';
 import { imageAccept, validateImage } from './images';
 import { useCamera } from './useCamera';
 
@@ -39,6 +40,7 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
   const [retakeId, setRetakeId] = useState<number>();
   const nextId = useRef(0);
   const cameraCount = useRef(0);
+  const primaryInput = useRef<HTMLInputElement>(null);
   const replacementInput = useRef<HTMLInputElement>(null);
   const replacementId = useRef<number>(undefined);
 
@@ -48,6 +50,7 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
   const { camera, open, close } = useCamera(reportCameraError);
 
   function storePhotos(added: Photo[], replaceId?: number) {
+    if (draft?.result) setDraft(undefined);
     setPhotos((current) => {
       if (replaceId === undefined) return [...current, ...added];
       const replacement = added[0];
@@ -73,10 +76,14 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
     }
   }
 
-  function chooseFiles(event: ChangeEvent<HTMLInputElement>, replaceId?: number) {
-    const files = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = '';
-    void addFiles(files, replaceId);
+  async function chooseFiles(event: ChangeEvent<HTMLInputElement>, replaceId?: number) {
+    const input = event.currentTarget;
+    const picked = Array.from(input.files ?? []);
+    try {
+      await addFiles(picked, replaceId);
+    } finally {
+      input.value = '';
+    }
   }
 
   function dropFiles(event: DragEvent<HTMLDivElement>) {
@@ -116,8 +123,20 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
       <h2>{uiText("Add photos")}</h2>
       <p className="muted mt-2">{uiText("Frame the nutrition and ingredient labels so the text is readable. Photograph the barcode digits if visible.")}</p>
       <div
-        className={`capture-stage${dragging ? ' is-dragging' : ''}`}
+        className={`capture-stage${dragging ? ' is-dragging' : ''}${camera.status === 'closed' ? ' is-clickable' : ''}`}
         data-testid="photo-drop-zone"
+        role={camera.status === 'closed' ? 'button' : undefined}
+        tabIndex={camera.status === 'closed' ? 0 : undefined}
+        aria-label={camera.status === 'closed' ? 'Drop images here or click to select photos' : undefined}
+        onClick={() => {
+          if (camera.status === 'closed') primaryInput.current?.click();
+        }}
+        onKeyDown={(event) => {
+          if (camera.status === 'closed' && (event.key === 'Enter' || event.key === ' ')) {
+            event.preventDefault();
+            primaryInput.current?.click();
+          }
+        }}
         onDragOver={(event) => {
           if (!event.dataTransfer.types.includes('Files')) return;
           event.preventDefault();
@@ -135,10 +154,10 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
           <div>
             <IconTile icon={camera.status === 'opening' ? Camera : ImagePlus} />
             <p className="mt-3 font-semibold">
-              {camera.status === 'opening' ? 'Waiting for camera permission…' : 'Drop images here'}
+              {camera.status === 'opening' ? 'Waiting for camera permission…' : 'Drop images here or click to browse'}
             </p>
             <p className="muted mt-1">
-              {camera.status === 'opening' ? 'Respond to the browser prompt or close the camera.' : 'JPEG, PNG, or WebP · up to 10 MB each'}
+              {camera.status === 'opening' ? 'Respond to the browser prompt or close the camera.' : `JPEG, PNG, or WebP · up to 10 MB each · Select up to ${maxPhotos} photos at once or add them one by one`}
             </p>
           </div>
         )}
@@ -151,11 +170,11 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
           <button className="button secondary" type="button" onClick={() => { close(); setFeedback('Camera closed.'); }}>{uiText("Close camera")}</button>
         )}
         <label className="button primary file-button">
-          <ImagePlus size={18} aria-hidden="true" /> {uiText("Choose images")}<input type="file" className="sr-only" accept={imageAccept} multiple onChange={(event) => chooseFiles(event)} />
+          <ImagePlus size={18} aria-hidden="true" /> {uiText("Choose images")}<input ref={primaryInput} type="file" className="sr-only" accept={imageAccept} multiple onClick={(event) => { event.currentTarget.value = ''; }} onChange={(event) => void chooseFiles(event)} />
         </label>
-        <input type="file" ref={replacementInput} hidden accept={imageAccept} onChange={(event) => {
+        <input type="file" ref={replacementInput} hidden accept={imageAccept} onClick={(event) => { event.currentTarget.value = ''; }} onChange={(event) => {
           const target = replacementId.current;
-          if (target !== undefined) chooseFiles(event, target);
+          if (target !== undefined) void chooseFiles(event, target);
         }} />
       </div>
       <p role="status" className="muted capture-status">{feedback}</p>
@@ -166,7 +185,17 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
       )}
       {photos.length > 0 && (
         <section className="mt-5" aria-label={uiText("Selected photos")}>
-          <h3 className="font-semibold">Selected photos ({photos.length})</h3>
+          <div className="comparison-toolbar">
+            <div>
+              <h3 className="font-semibold">Selected photos ({photos.length})</h3>
+              <p className="muted text-sm">Up to {maxPhotos} photos for one product</p>
+            </div>
+            {photos.length < maxPhotos && (
+              <button type="button" className="button secondary" onClick={() => primaryInput.current?.click()}>
+                <ImagePlus size={16} aria-hidden="true" /> Add another photo
+              </button>
+            )}
+          </div>
           <ul className="photo-grid">
             {photos.map(({ id, file }, index) => (
               <li className="photo-card" key={id}>
@@ -180,6 +209,7 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
                   <button type="button" className="button secondary" aria-label={`Retake ${file.name}`} disabled={camera.status !== 'closed'} onClick={() => openCamera(id)}>{uiText("Retake")}</button>
                   <button type="button" className="button secondary" aria-label={`Remove ${file.name}`} onClick={() => {
                     if (retakeId === id && camera.status !== 'closed') close();
+                    if (draft?.result) setDraft(undefined);
                     setPhotos((current) => current.filter((photo) => photo.id !== id));
                     setFeedback('Photo removed.');
                   }}>{uiText("Remove")}</button>

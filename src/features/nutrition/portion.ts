@@ -1,6 +1,6 @@
 import {normalized} from '../../../shared/label-text.ts';
 import {nutrientView,servingBasis,unitScale} from '../../../shared/result-view.ts';
-import {packageMeasure} from '../basket/model.ts';
+import {packageMeasure} from '../comparison/compare.ts';
 import type {ComparisonProduct} from '../comparison/store.ts';
 import {cleanNutrientName} from '../../../shared/nutrients.ts';
 import type {Nutrient} from '../../../shared/nutrients.ts';

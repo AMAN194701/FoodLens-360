@@ -1,5 +1,7 @@
 # FoodLens 360 technical audit
 
+> **Retirement note (pre-Phase 14):** the Smart Grocery Basket assessed below was subsequently removed from the application. Basket-related findings are historical; the underlying allergen and warning-classification lessons remain in the retained matcher and `shared/warnings.ts`.
+
 ## Executive assessment
 
 **Hold public release.** The application builds and the local feature suite is healthy, but one reproduced allergen failure can admit an unsafe candidate to the basket optimizer. Importantly, a structurally valid extraction is only a transcription claim. The existing tests largely prove downstream behavior given the supplied evidence, and cannot establish that the model captures each allergen, unit, or label qualifier in real use.

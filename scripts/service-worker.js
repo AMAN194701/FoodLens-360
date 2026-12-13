@@ -2,7 +2,7 @@
 const cacheName = '__CACHE__';
 const assets = '__ASSETS__';
 const files = new Set(assets);
-const pages = new Set(['/', '/scanner', '/comparison', '/nutrition', '/basket', '/coach', '/profile', '/history', '/account',
+const pages = new Set(['/', '/scanner', '/comparison', '/coach', '/profile', '/history', '/account',
   '/about', '/mission', '/team', '/careers', '/partnerships', '/food-brands', '/research',
   '/contact', '/help', '/faq', '/feedback', '/privacy', '/terms', '/health-disclaimer',
   '/security', '/instagram', '/facebook', '/linkedin', '/x', '/youtube', '/android',

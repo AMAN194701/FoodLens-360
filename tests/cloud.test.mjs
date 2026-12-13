@@ -50,7 +50,7 @@ test('optional local account storage restores products, prefs, and household wit
   assert.deepEqual(readDataset('profiles','a',storage),data);
   assert.deepEqual(readDataset('profiles','b',storage),emptyDataset('profiles'));
   assert.deepEqual(readDataset('preferences','b',storage),{version:1,theme:'dark'});
-  for(const kind of ['history','comparisons','baskets']){
+  for(const kind of ['history','comparisons']){
     writeDataset(kind,'a',emptyDataset(kind),storage);
     assert.deepEqual(readDataset(kind,'a',storage),emptyDataset(kind));
   }

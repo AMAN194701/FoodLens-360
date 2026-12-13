@@ -18,7 +18,7 @@ test('formatting follows the selected locale with no change to stored values',()
 test('localized coach patterns keep source IDs and dates intact',()=>{
   assert.match(localizedQuestion('INS 102 શું છે?'),/INS 102/);
   assert.match(localizedQuestion('INS ૧૦૨ શું છે?'),/INS 102/);
-  assert.match(localizedQuestion('आज कितना प्रोटीन दर्ज किया?'),/protein.*recorded.*today/i);
+  assert.match(localizedQuestion('इस उत्पाद में प्रोटीन कितना है?'),/protein.*product/i);
   assert.match(localizedQuestion('2026-12-10 அன்று'),/2026-12-10/);
 });
 test('draft transitions never imply analysis after a captured photo or failed request',()=>{
@@ -48,14 +48,14 @@ test('changing display language does not change verified inputs, calculation or 
   const context=fixtureContext();
   const before=structuredClone(context.product.result);
   const score=foodLensMatch(context.product.result,context.profile.goals);
-  const question='आज कितना प्रोटीन दर्ज किया?';
+  const question='इस उत्पाद में प्रोटीन कितना है?';
   const turn=await coachTurn(question,context,{now:fixtureDate,localQuestion:localizedQuestion(question)});
-  assert.equal(turn.tool,'diary');
-  assert.match(coachDisplay('hi',turn.result.facts[0]),/प्रोटीन: 6 g/);
-  assert.match(coachDisplay('gu',turn.result.facts[0]),/પ્રોટીન: 6 g/);
+  assert.equal(turn.tool,'product');
+  assert.match(coachDisplay('hi',turn.result.facts.find(f=>/^Protein:/.test(f))),/प्रोटीन: 20 g/);
+  assert.match(coachDisplay('gu',turn.result.facts.find(f=>/^Protein:/.test(f))),/પ્રોટીન: 20 g/);
   assert.deepEqual(context.product.result,before);
   assert.equal(score.score,foodLensMatch(context.product.result,context.profile.goals).score);
-  assert.match(turn.result.evidence[0].evidence,/per 100 g/);
+  assert.match(turn.result.evidence.find(e=>/protein/i.test(e.evidence)).evidence,/per 100 g/);
 });
 
 test('service worker only responds to configured public routes and never intercepts private network traffic',()=>{
@@ -72,7 +72,7 @@ test('service worker only responds to configured public routes and never interce
     return intercepted;
   };
   assert.equal(intercept('/history'),true);
-  assert.equal(intercept('/nutrition'),true);
+  assert.equal(intercept('/nutrition'),false);
   assert.equal(intercept('/history?token=example'),false);
   assert.equal(intercept('/auth/callback'),false);
   assert.equal(intercept('/api/coach',{method:'POST'}),false);

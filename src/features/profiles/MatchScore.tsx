@@ -119,7 +119,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
               </Select>
             </label>
             <label className="field-label">Exact amount ({scoreRules[selected].unit})
-              <input className="field" type="number" min="0" step="any" required value={printedValue} onChange={(event) => setPrintedValue(event.target.value)} />
+              <input className="field" type="text" inputMode="decimal" required value={printedValue} onChange={(event) => setPrintedValue(event.target.value)} />
             </label>
             <button type="submit" className="button secondary">Save correction</button>
           </form>

@@ -81,23 +81,6 @@ try {
   await profiles.getByRole('button',{name:'Use cloud copy'}).click();
   await page.getByRole('button',{name:'Confirm data change'}).click();
   await profiles.getByText('Synced',{exact:true}).waitFor();
-  // An account that already enabled profile sync must explicitly enable the new diary group.
-  const diary={version:1,snapshots:{fixture:{id:'fixture',photoCount:1,result:{status:'success',issues:[],readings:[],conflicts:[],nutrients:[],nutrientConflicts:[]}}},
-    entries:[{id:'consumption',profile:'guest-profile',snapshot:'fixture',day:'2026-12-10',time:'09:00',zone:'Asia/Kolkata',
-      meal:'breakfast',notes:'Synthetic browser diary',portion:{unit:'g',quantity:30},origin:'scan',
-      createdAt:'2026-12-10T00:00:00.000Z',updatedAt:'2026-12-10T00:00:00.000Z'}],targets:{}};
-  await page.evaluate(({owner,data})=>localStorage.setItem(`foodlens.account.${owner}.foodlens.nutrition-diary.v1`,JSON.stringify(data)),{owner:ownerA,data:diary});
-  const cloudDiary=()=>inspect.rpc('read_foodlens_dataset',{expected_owner:ownerA,dataset:'nutrition'});
-  const privateGroup=page.getByRole('region',{name:'Private nutrition logs and targets'});
-  assert.equal(await privateGroup.getByRole('checkbox').isChecked(),false);
-  await page.getByRole('button',{name:'Sync enabled data'}).click();
-  await profiles.getByText('Synced',{exact:true}).waitFor();
-  assert.equal(ok(await cloudDiary()).revision,0);
-  await privateGroup.getByRole('checkbox').check();
-  assert.equal(ok(await cloudDiary()).revision,0);
-  await privateGroup.getByRole('button',{name:'Sync or retry'}).click();
-  await privateGroup.getByText('Synced',{exact:true}).waitFor();
-  assert.deepEqual(ok(await cloudDiary()).data,diary);
   await page.reload();
   await page.getByRole('heading',{name:'Account Settings'}).waitFor();
   await page.getByLabel('Colour theme').selectOption('dark');
@@ -130,7 +113,7 @@ try {
   await page.getByLabel('Password',{exact:true}).fill(fresh);
   await page.getByRole('button',{name:'Sign In',exact:true}).click();
   await page.getByRole('heading',{name:'Account Settings'}).waitFor();
-  console.log('Chrome passed real local email confirmation, no automatic upload, idempotent import, conflict review, independent diary consent, reload, separate workspaces, password reset, and dark mobile account UI.');
+  console.log('Chrome passed real local email confirmation, no automatic upload, idempotent import, conflict review, reload, separate workspaces, password reset, and dark mobile account UI.');
 } finally {
   await browser?.close();
   server.kill();

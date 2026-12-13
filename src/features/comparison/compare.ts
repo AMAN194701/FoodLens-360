@@ -4,10 +4,13 @@ import { cleanNutrientName } from '../../../shared/nutrients.ts';
 import type { Nutrient } from '../../../shared/nutrients.ts';
 import { normalized } from '../../../shared/label-text.ts';
 import { ingredientInsights } from '../../../shared/ingredient-intelligence.ts';
+import { hasBlockingManufacturerWarning } from '../../../shared/warnings.ts';
 import { matchProfileAllergens } from '../profiles/allergen-match.ts';
 import { foodLensMatchOnBasis } from '../profiles/match-score.ts';
 import type { ScoreBasis } from '../profiles/match-score.ts';
 import type { NutritionProfile } from '../profiles/profiles.ts';
+import { goalLabels } from '../profiles/profiles.ts';
+import { buildSummary } from '../../../shared/product-summary.ts';
 import type { ComparisonProduct, Currency, Purchase, SuccessfulScan } from './store.ts';
 
 const bases: ScoreBasis[] = ['hundred_g', 'hundred_ml', 'serving'];
@@ -101,20 +104,21 @@ const categories = [
   ['Juice', /\bjuices?\b/i],
   ['Yogurt', /\b(?:yogurt|yoghurt)\b/i],
   ['Instant noodles', /\bnoodles?\b/i],
-  ['Confectionery', /\b(?:candy|candies|confectionery|chocolate bars?)\b/i],
-  ['Nutrition powder', /\b(?:nutrition powder|protein powder|drink mix|malted drink)\b/i],
+  ['Confectionery', /\b(?:candy|candies|confectionery|chocolate bars?|milk chocolate|dark chocolate|white chocolate)\b/i],
+  ['Nutrition powder', /\b(?:nutrition powder|protein powder|drink mix|malted (?:drink|food)|health drink)\b/i],
 ] as const;
 
 export function productIdentity(result: SuccessfulScan) {
   const facts = deduplicateReadings(result.readings);
-  const field = (name: 'product_name' | 'brand' | 'variant') => {
+  const field = (name: 'product_name' | 'brand' | 'variant' | 'product_category') => {
     const values = facts.filter(({ field }) => field === name);
     return values.length === 1 && !result.conflicts.some(({field}) => field === name) ? values[0]?.value : undefined;
   };
   const name = field('product_name');
   const variant = field('variant');
-  const matches = categories.filter(([, pattern]) => pattern.test([name,variant].filter(Boolean).join(' ')));
-  return { name: name ?? 'Unnamed product', brand:field('brand'), variant, category:matches.length === 1 ? matches[0]?.[0] : undefined };
+  const printedCategory = field('product_category');
+  const matches = categories.filter(([, pattern]) => pattern.test([name, variant, printedCategory].filter(Boolean).join(' ')));
+  return { name: name ?? 'Unnamed product', brand:field('brand'), variant, category:matches.length === 1 ? matches[0]?.[0] : printedCategory };
 }
 
 export function compareMatches(products: ComparisonProduct[], basis: ScoreBasis, profile?: Pick<NutritionProfile, 'goals' | 'allergies'>) {
@@ -133,8 +137,8 @@ export function compareMatches(products: ComparisonProduct[], basis: ScoreBasis,
   if (!categoriesMatch) reason = 'Product categories differ or could not be confirmed. Compare the label readings without an overall ranking.';
   else if (!samePreparation) reason = 'Preparation differs or is unclear. Compare the label readings without an overall ranking.';
   else if (!profile) reason = 'Choose a nutrition profile to assess your personal match.';
-  else if (items.some(({ allergy, warnings, product }) => warnings.some(({ field }) => field === 'warnings')
-    || product.result.conflicts.some(({ field }) => ['warnings','declared_allergens','precautionary_allergens','ingredients'].includes(field))
+  else if (items.some(({ allergy, product }) => hasBlockingManufacturerWarning(product.result.readings, product.result.conflicts)
+    || product.result.conflicts.some(({ field }) => ['declared_allergens','precautionary_allergens','ingredients'].includes(field))
     || product.result.issues.length || (profile.allergies.length && (allergy.incomplete || allergy.missing.length
       || allergy.declared.length || allergy.ingredients.length || allergy.precautionary.length || allergy.uncertain.length)))) {
     reason = 'An allergy concern, package warning or incomplete label needs review. There is no overall recommendation.';
@@ -182,6 +186,73 @@ export function comparisonPrice({ result, purchase }: ComparisonProduct) {
   return { printed, purchase: purchase && compare(purchase), price, pack };
 }
 
+/** Declared package measure for portion calculations, from the printed net quantity. */
+export function packageMeasure(product: ComparisonProduct, override?: { amount: number; unit: 'g' | 'mL' }) {
+  const { pack } = comparisonPrice(product);
+  if (pack && /^\d+(?:\.\d+)?$/.test(pack.value)) {
+    const { dimension, scale } = unitScale(pack.unit);
+    const amount = Number(pack.value) * (dimension === 'l' ? 1000 : scale);
+    if (amount > 0 && Number.isFinite(amount)) {
+      if (dimension === 'mass') return { amount, unit: 'g' } as const;
+      if (dimension === 'l' || dimension === 'ml') return { amount, unit: 'mL' } as const;
+    }
+  }
+  if (override && override.amount > 0 && Number.isFinite(override.amount)) {
+    return { amount: override.amount, unit: override.unit } as const;
+  }
+}
+
+export function comparisonInsights(
+  products: ComparisonProduct[],
+  basis: ScoreBasis | undefined,
+  profile?: Pick<NutritionProfile, 'goals' | 'allergies'>,
+) {
+  if (products.length < 2) return [];
+  const insights: string[] = [];
+  const names = products.map(({ result }) => productIdentity(result).name);
+  if (basis && comparisonBases(products).includes(basis)) {
+    const rows = comparisonRows(products, basis);
+    const basisLabel = basis === 'hundred_g' ? 'per 100 g' : basis === 'hundred_ml' ? 'per 100 mL' : 'per serving';
+    const specs: [string, 'min' | 'max', string][] = [
+      ['added_sugars', 'min', 'Lower added sugar'],
+      ['sugars', 'min', 'Lower total sugar'],
+      ['protein', 'max', 'Higher protein'],
+      ['fibre', 'max', 'Higher dietary fibre'],
+      ['sodium', 'min', 'Lower sodium'],
+      ['saturated_fat', 'min', 'Lower saturated fat'],
+    ];
+    for (const [id, mode, label] of specs) {
+      const row = rows.find((entry) => entry.id === id);
+      if (!row) continue;
+      const comparable = row.cells.flatMap((cell, index) =>
+        cell && cell.operator === '=' ? [{ index, amount: cell.amount }] : []);
+      if (comparable.length < 2) continue;
+      const sorted = [...comparable].sort((a, b) => mode === 'min' ? a.amount - b.amount : b.amount - a.amount);
+      if (sorted[0]!.amount !== sorted[1]!.amount) {
+        const format = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
+        insights.push(`${label}: ${names[sorted[0]!.index]} (${format.format(sorted[0]!.amount)} ${row.unit} vs ${format.format(sorted[1]!.amount)} ${row.unit} ${basisLabel}).`);
+      }
+    }
+    const matches = compareMatches(products, basis, profile);
+    if (matches.preferred) {
+      insights.unshift(`Best match for ${profile ? 'active profile' : 'balanced preferences'}: ${matches.preferred.name} (${matches.preferred.score?.score}/100).`);
+    }
+  }
+  const priced = products.flatMap((product, index) => {
+    const info = comparisonPrice(product);
+    const entry = info.purchase ?? info.printed;
+    return entry?.per100 !== undefined ? [{ index, per100: entry.per100, currency: entry.currency, unit: entry.unit }] : [];
+  });
+  if (priced.length >= 2 && new Set(priced.map((p) => `${p.currency}:${p.unit}`)).size === 1) {
+    const sorted = [...priced].sort((a, b) => a.per100 - b.per100);
+    if (sorted[0]!.per100 < sorted[1]!.per100) {
+      const money = new Intl.NumberFormat('en', { style: 'currency', currency: sorted[0]!.currency });
+      insights.push(`Lowest cost per 100 ${sorted[0]!.unit}: ${names[sorted[0]!.index]} (${money.format(sorted[0]!.per100)} vs ${money.format(sorted[1]!.per100)}).`);
+    }
+  }
+  return insights.slice(0, 5);
+}
+
 export function compareIngredients(products: ComparisonProduct[]) {
   const lists = products.map(({ result }) => ingredientInsights(result.readings));
   const broadNames = new Set(['Added sugar ingredient', 'Food fat', 'Whole-grain ingredient', 'Vegetable oil', 'Vitamins', 'Minerals']);
@@ -191,4 +262,156 @@ export function compareIngredients(products: ComparisonProduct[]) {
     ...item, shared:products.length >= 2 && item.info?.status === 'Identified in reference'
       && lists.every((other) => other.some((insight) => insight.info?.status === 'Identified in reference' && key(insight) === key(item))),
   })));
+}
+
+// Prioritised nutrients for the quick summary and the "Key nutrition" tab.
+// Carbohydrates and fat are shown for visibility but never as an advantage, because
+// a higher amount is not always better.
+export const summaryNutrientIds: string[] = [
+  'energy', 'protein', 'carbohydrates', 'sugars', 'added_sugars', 'fat', 'saturated_fat', 'fibre', 'sodium',
+];
+
+const nutrientDirection: Record<string, 'more' | 'less'> = {
+  protein: 'more', fibre: 'more', added_sugars: 'less', sodium: 'less', saturated_fat: 'less', sugars: 'less', energy: 'less',
+};
+
+const amountFormat = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
+const basisText = (basis: ScoreBasis) => basis === 'hundred_g' ? 'per 100 g' : basis === 'hundred_ml' ? 'per 100 mL' : 'per serving';
+const fmt = (value: number) => amountFormat.format(value);
+
+function percentDifference(winner: number, other: number) {
+  if (other <= 0) return undefined;
+  const pct = Math.round(Math.abs(winner - other) / other * 100);
+  return pct > 0 ? pct : undefined;
+}
+
+function friendlyNutrient(id: string) {
+  switch (id) {
+    case 'added_sugars': return { label: 'added sugar', less: 'Contains', more: 'Contains' };
+    case 'sugars': return { label: 'total sugar', less: 'Contains', more: 'Contains' };
+    case 'saturated_fat': return { label: 'saturated fat', less: 'Contains', more: 'Contains' };
+    case 'sodium': return { label: 'sodium', less: 'Contains', more: 'Contains' };
+    case 'protein': return { label: 'protein', less: 'Provides', more: 'Provides' };
+    case 'fibre': return { label: 'dietary fibre', less: 'Provides', more: 'Provides' };
+    case 'energy': return { label: 'energy', less: 'Provides', more: 'Provides' };
+    default: return { label: id.replace(/_/g, ' '), less: 'Has', more: 'Has' };
+  }
+}
+
+function advantageText(row: Row, winner: number, other: number) {
+  const direction = nutrientDirection[row.id];
+  const w = row.cells[winner]?.amount;
+  const o = row.cells[other]?.amount;
+  if (w === undefined || o === undefined) return undefined;
+  const { label } = friendlyNutrient(row.id);
+  const pct = percentDifference(w, o);
+  const comparison = `${label}: ${fmt(w)} ${row.unit} vs ${fmt(o)} ${row.unit}`;
+  if (direction === 'less') return pct ? `Contains ${pct}% less ${label} (${fmt(w)} ${row.unit} vs ${fmt(o)} ${row.unit}).` : `Contains less ${label} (${comparison}).`;
+  return pct ? `Provides ${pct}% more ${label} (${fmt(w)} ${row.unit} vs ${fmt(o)} ${row.unit}).` : `Provides more ${label} (${comparison}).`;
+}
+
+export type QuickComparisonReason = { text: string; kind: 'advantage' | 'tradeoff' | 'caution' };
+
+export type QuickComparison = {
+  preferredName?: string;
+  runnerUpName?: string;
+  preferredScore?: number;
+  reasons: QuickComparisonReason[];
+  tradeOff?: QuickComparisonReason;
+  who?: string;
+  caution?: string;
+  allergyWarning?: boolean;
+  incomplete: boolean;
+};
+
+export function buildQuickComparison(
+  products: ComparisonProduct[],
+  basis: ScoreBasis | undefined,
+  profile?: Pick<NutritionProfile, 'goals' | 'allergies'>,
+): QuickComparison {
+  const result: QuickComparison = { reasons: [], incomplete: products.length < 2 };
+  if (products.length < 2) return result;
+
+  const matches = compareMatches(products, basis ?? 'hundred_g', profile);
+
+  const activeAllergies = profile?.allergies ?? [];
+  const allergyConflict = activeAllergies.length > 0 && matches.products.some(({ allergy }) =>
+    allergy.declared.length > 0 || allergy.ingredients.length > 0 || allergy.precautionary.length > 0 || allergy.uncertain.length > 0);
+  if (allergyConflict) {
+    result.allergyWarning = true;
+    result.caution = 'An active allergy conflicts with at least one product. Check the package before choosing.';
+    result.incomplete = true;
+    return result;
+  }
+
+  if (!('preferred' in matches) || !matches.preferred) {
+    result.reasons.push({ text: matches.reason, kind: 'caution' });
+    result.incomplete = true;
+    return result;
+  }
+
+  const preferred = matches.preferred;
+  const runnerUp = matches.runnerUp;
+  result.preferredName = preferred.name;
+  result.runnerUpName = runnerUp.name;
+  if (preferred.score?.status === 'scored') result.preferredScore = preferred.score.score;
+
+  const preferredIndex = matches.products.findIndex((item) => item.id === preferred.id);
+  const runnerUpIndex = matches.products.findIndex((item) => item.id === runnerUp.id);
+
+  const scoreReasons = 'reasons' in matches && matches.reasons ? matches.reasons : [];
+  const scoreLabels = new Set(scoreReasons.map((item) => normalized(item.label)));
+  for (const item of scoreReasons.slice(0, 3)) {
+    result.reasons.push({
+      text: `${item.label}: ${fmt(item.amount)} ${item.unit} vs ${fmt(item.other)} ${item.unit} ${basisText(basis ?? 'hundred_g')}.`,
+      kind: 'advantage',
+    });
+  }
+
+  if (basis && comparisonBases(products).includes(basis)) {
+    const rows = comparisonRows(products, basis);
+    for (const id of summaryNutrientIds) {
+      if (result.reasons.length >= 4) break;
+      if (!nutrientDirection[id]) continue;
+      const row = rows.find((entry) => entry.id === id);
+      if (!row || scoreLabels.has(normalized(row.name))) continue;
+      const wCell = row.cells[preferredIndex];
+      const oCell = row.cells[runnerUpIndex];
+      if (!wCell || !oCell || wCell.operator !== '=' || oCell.operator !== '=') continue;
+      const direction = nutrientDirection[id];
+      const beats = direction === 'less' ? wCell.amount < oCell.amount : wCell.amount > oCell.amount;
+      if (!beats) continue;
+      const text = advantageText(row, preferredIndex, runnerUpIndex);
+      if (text) result.reasons.push({ text, kind: 'advantage' });
+    }
+
+    for (const id of summaryNutrientIds) {
+      if (result.tradeOff) break;
+      if (!nutrientDirection[id]) continue;
+      const row = rows.find((entry) => entry.id === id);
+      if (!row) continue;
+      const wCell = row.cells[runnerUpIndex];
+      const oCell = row.cells[preferredIndex];
+      if (!wCell || !oCell || wCell.operator !== '=' || oCell.operator !== '=') continue;
+      const direction = nutrientDirection[id];
+      const beats = direction === 'less' ? wCell.amount < oCell.amount : wCell.amount > oCell.amount;
+      if (!beats) continue;
+      const text = advantageText(row, runnerUpIndex, preferredIndex);
+      if (text) result.tradeOff = { text: `${runnerUp.name} — ${text}`, kind: 'tradeoff' };
+    }
+  }
+
+  if (result.preferredScore !== undefined && result.preferredScore < 45) result.caution = 'This choice is only relatively better on the available readings; neither product is necessarily a good everyday option.';
+  else {
+    const summary = buildSummary(preferred.product.result, profile?.goals ?? []);
+    if (summary.verdict === 'Best enjoyed occasionally') result.caution = 'The leading product is only relatively better; neither product is necessarily a good everyday option.';
+  }
+
+  if (profile) {
+    const goals = [...new Set(profile.goals)].filter((goal) => goal in goalLabels);
+    result.who = goals.length
+      ? `Suits a ${goals.map((goal) => goalLabels[goal]).join(' and ')} preference.`
+      : 'Matched against the active profile.';
+  }
+  return result;
 }

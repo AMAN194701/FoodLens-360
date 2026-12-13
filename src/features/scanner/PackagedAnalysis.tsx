@@ -1,4 +1,4 @@
-import { approveDraft,settleDraft } from '../offline/drafts';
+import { approveDraft,confirmDraftResult,settleDraft } from '../offline/drafts';
 import type { ScanDraft } from '../offline/drafts';
 import { useConnectivity } from '../offline/connectivity';
 import { useLanguage } from '../i18n/LanguageProvider';
@@ -21,6 +21,9 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
   const dirty=!!draft && !draft.result && (files.length!==draft.files.length || files.some((file,index)=>file!==draft.files[index]));
   const { storageUnavailable } = useProfiles();
   const [result, setResult] = useState<Analysis>();
+  const [nameFix, setNameFix] = useState('');
+  const [weightFix, setWeightFix] = useState('');
+  const [weightUnit, setWeightUnit] = useState<'g' | 'kg' | 'mL' | 'L'>('g');
   const [error, setError] = useState('');
   const [reference, setReference] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -29,6 +32,8 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
 
   useEffect(() => {
     setResult(draft?.result);
+    setNameFix('');
+    setWeightFix('');
     setError('');
     setReference(undefined);
     setLoading(false);
@@ -37,6 +42,17 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
       activeRequest.current = undefined;
     };
   }, [files,draft]);
+
+  const effectiveResult: Analysis | undefined = (() => {
+    if (!result || result.status !== 'success') return result;
+    const extras = [
+      ...(nameFix.trim() && !result.readings.some((r) => r.field === 'product_name')
+        ? [{ field: 'product_name' as const, value: nameFix.trim(), unit: '', basis: '', evidence: `User-entered: ${nameFix.trim()}`, photo: 1 }] : []),
+      ...(weightFix.trim() && /^\d+(?:\.\d+)?$/.test(weightFix.trim()) && Number(weightFix.trim()) > 0 && !result.readings.some((r) => r.field === 'package_weight')
+        ? [{ field: 'package_weight' as const, value: weightFix.trim(), unit: weightUnit, basis: '', evidence: `User-entered: ${weightFix.trim()} ${weightUnit}`, photo: 1 }] : []),
+    ];
+    return extras.length ? { ...result, readings: [...result.readings, ...extras] } : result;
+  })();
 
   useEffect(() => {
     if (!retryUntil) return;
@@ -107,15 +123,44 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
         }}>{t("Cancel")}</button>}
       </div>
       <p className="muted capture-status" role="status">{t(!online ? 'Internet is required for new analysis.' : dirty ? 'Save changes to the draft before analysis.' : loading ? 'Checking photos and reading the label…' : result ? 'Label check complete.' : '')}</p>
-      {files.length > maxPhotos && <p className="upload-errors">{t("Remove")}{files.length - maxPhotos} or more photos before analyzing.</p>}
+      {files.length > maxPhotos && <p className="upload-errors">{t("Remove")} {files.length - maxPhotos} or more photos before analyzing.</p>}
       {error && <div className="upload-errors" role="alert">
         <p>{t(error)}{retryUntil ? ' Retry is temporarily disabled.' : ''}</p>
         {reference && <p className="mt-1 text-sm">Worker log reference {reference}</p>}
       </div>}
-      {result?.status === 'success' && scanAction?.(result, files, files.length || draft?.photoCount || 1)}
-      {result && <AnalysisResult result={result} photoCount={files.length || draft?.photoCount || 1} />}
-      {result?.status === 'success' && <ClaimVerification scan={result} files={files} />}
-      {result?.status === 'success' && afterResult?.(result, files, files.length || draft?.photoCount || 1)}
+      {effectiveResult?.status === 'success' && (!effectiveResult.readings.some((r) => r.field === 'product_name') || !effectiveResult.readings.some((r) => r.field === 'package_weight')) && (
+        <details className="comparison-original mt-3">
+          <summary>Missing product name or pack weight? Add details (unverified)</summary>
+          <p className="muted mt-1">If you scanned only the back of the pack, you can enter missing details for comparison and history use without guessing the brand.</p>
+          <div className="form-fields mt-2">
+            {!result?.status || (result.status === 'success' && !result.readings.some((r) => r.field === 'product_name')) ? (
+              <label className="field-label">Product name (user-entered)<input className="field" maxLength={120} value={nameFix} placeholder="e.g. Wheat Biscuit" onChange={(event) => setNameFix(event.target.value)} /></label>
+            ) : null}
+            {!result?.status || (result.status === 'success' && !result.readings.some((r) => r.field === 'package_weight')) ? (
+              <>
+                <label className="field-label">Net quantity (user-entered)<input className="field" inputMode="decimal" value={weightFix} placeholder="e.g. 200" onChange={(event) => setWeightFix(event.target.value)} /></label>
+                <label className="field-label">Unit<select className="field" value={weightUnit} onChange={(event) => setWeightUnit(event.target.value as 'g' | 'kg' | 'mL' | 'L')}>
+                  <option value="g">g</option><option value="kg">kg</option><option value="mL">mL</option><option value="L">L</option>
+                </select></label>
+              </>
+            ) : null}
+          </div>
+        </details>
+      )}
+      {effectiveResult?.status === 'success' && scanAction?.(effectiveResult, files, files.length || draft?.photoCount || 1)}
+      {effectiveResult && <AnalysisResult result={effectiveResult} photoCount={files.length || draft?.photoCount || 1}
+        onConfirm={async (merged) => {
+          // For drafts, the merged record is only adopted after IndexedDB commits,
+          // so reopening the draft can never resurrect the separate-photo result.
+          if (draft) {
+            const saved = await confirmDraftResult(draft.owner, draft.id, draft.updatedAt, merged);
+            if (!saved) throw new Error('This draft changed before the confirmed result could be saved. Reopen the draft and try again.');
+            onDraftChanged?.();
+          }
+          setResult(merged);
+        }} />}
+      {effectiveResult?.status === 'success' && <ClaimVerification scan={effectiveResult} files={files} />}
+      {effectiveResult?.status === 'success' && afterResult?.(effectiveResult, files, files.length || draft?.photoCount || 1)}
     </div>
   );
 }

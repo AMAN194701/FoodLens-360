@@ -1,14 +1,14 @@
 import { useLanguage } from '../features/i18n/LanguageProvider';
-import { LogAction } from '../features/nutrition/LogAction';
+import { AskCoach } from '../features/coach/handoff';
 import {useState} from 'react';
 import {Link} from 'react-router-dom';
-import {PageHeading,Panel} from '../components/ui';
+import { History } from 'lucide-react';
+import { EmptyState, PageHeading, Panel } from '../components/ui';
 import {useAuth} from '../features/cloud/AuthProvider';
 import {historyKey,parseHistory} from '../features/cloud/history';
 import {workspaceKey} from '../features/cloud/policy';
 import {productIdentity} from '../features/comparison/compare';
 import {useComparison} from '../features/comparison/ComparisonProvider';
-import {AddToBasket} from '../features/basket/AddToBasket';
 import {AnalysisResult} from '../features/scanner/AnalysisResult';
 import {ClaimVerification} from '../features/claims/ClaimVerification';
 import {SourceCredit} from '../features/alternatives/Alternatives';
@@ -30,16 +30,29 @@ export function ScanHistory() {
     catch {setMessage('History could not be updated on this device.');}
   }
   return <>
-    <PageHeading title={uiText("Scan History")}>Reopen saved readings without sending another scan. Cloud copies are managed in Account Settings.</PageHeading>
+    <PageHeading
+      title={uiText("Scan History")}
+      actions={<Link className="button secondary" to="/scanner">{uiText("Open Food Scanner")}</Link>}
+    >
+      Reopen saved label readings anytime on this device. Cloud backup can be enabled in Account Settings.
+    </PageHeading>
     <Panel className="comparison-panel">
-      <div className="comparison-toolbar"><label className="field-label">{uiText("Search saved products")}<input className="field" value={query} onChange={(event)=>setQuery(event.target.value)}/></label>
-        <Link className="text-link" to="/scanner">{uiText("Open Food Scanner")}</Link>
+      <div className="comparison-toolbar"><label className="field-label">{uiText("Search saved products")}<input className="field" value={query} placeholder="Filter by product or brand" onChange={(event)=>setQuery(event.target.value)}/></label>
         {!!entries.length&&<button className="button secondary" type="button" onClick={()=>setConfirm('all')}>{uiText("Clear device history")}</button>}</div>
-      {confirm&&<div className="comparison-toolbar mt-2"><p>{confirm==='all'?'Delete all saved scans':'Delete this saved scan'} from this device?</p>
+      {confirm&&<div className="comparison-toolbar mt-3"><p>{confirm==='all'?'Delete all saved scans':'Delete this saved scan'} from this device?</p>
         <div className="flex gap-2"><button className="button secondary" type="button" onClick={()=>remove(confirm)}>{uiText("Confirm deletion")}</button>
-          <button className="text-link" type="button" onClick={()=>setConfirm('')}>{uiText("Cancel")}</button></div></div>}
-      {message&&<p role="alert">{message}</p>}
-      {!entries.length&&<p className="muted mt-3">Save a product from the scanner to start your history.</p>}
+          <button className="button secondary" type="button" onClick={()=>setConfirm('')}>{uiText("Cancel")}</button></div></div>}
+      {message&&<p role="alert" className="mt-2">{message}</p>}
+      {!entries.length ? (
+        <div className="mt-4">
+          <EmptyState
+            icon={History}
+            title="No saved scans yet"
+            description="Save a product from the scanner to start your history."
+            actions={<Link className="button primary" to="/scanner">{uiText("Open Food Scanner")}</Link>}
+          />
+        </div>
+      ) : (
       <ul className="row-list mt-3">{entries.filter(({product})=>{
         const {name,brand}=productIdentity(product.result);
         return `${name} ${brand??''}`.toLowerCase().includes(query.trim().toLowerCase());
@@ -50,11 +63,10 @@ export function ScanHistory() {
           <div className="flex flex-wrap gap-2"><button className="button secondary" type="button" onClick={()=>setOpened(id)}>{uiText("Reopen analysis")}</button>
             <button className="button secondary" type="button" disabled={products.length>=4||products.some((item)=>item.id===id)}
               onClick={()=>change({type:'save',product})}>{uiText("Add to comparison")}</button>
-            <AddToBasket product={product}/>
-            <LogAction product={product}/>
+            <AskCoach attachment={{ product }}>Ask Coach</AskCoach>
             <button className="text-link" type="button" onClick={()=>setConfirm(id)}>{uiText("Delete")}{name}</button></div>
         </li>;
-      })}</ul>
+      })}</ul>)}
     </Panel>
     {selected && (selected.product.source?<Panel className="comparison-panel">
       <h2>{productIdentity(selected.product.result).name}</h2><SourceCredit product={selected.product}/>
@@ -64,6 +76,7 @@ export function ScanHistory() {
       {selected.product.result.readings.filter(({field})=>['ingredients','additives','declared_allergens','precautionary_allergens','warnings'].includes(field))
         .map(({field,value},index)=><p key={index}>{field.replaceAll('_',' ')} · {value}</p>)}
     </Panel>:<div key={selected.id}><AnalysisResult result={selected.product.result} photoCount={selected.product.photoCount}/>
+      <div className="mt-3"><AskCoach attachment={{ product: selected.product }}>Ask the Nutrition Coach</AskCoach></div>
       <ClaimVerification scan={selected.product.result} files={[]}/></div>)}
   </>;
 }

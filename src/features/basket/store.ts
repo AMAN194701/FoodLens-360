@@ -15,6 +15,7 @@ export type Priority=keyof typeof priorities;
 export type BasketItem = {
   id:string; product:ComparisonProduct; quantity:number; minimum:number; maximum:number;
   locked:boolean; substitute:boolean; resize:boolean; preferBrand:boolean; members:string[]; requiredCategory?:string;
+  packOverride?: { amount: number; unit: 'g' | 'mL' };
 };
 type BasketPlan = {
   version:1; currency:Currency; period:keyof typeof periods; budget?:number; caps:Record<string, number>;
@@ -54,8 +55,12 @@ function savedItem(value:unknown): BasketItem | undefined {
   if (!product || !item || !validId(item.id)) return;
   const quantity=count(item.quantity,1);
   const requiredCategory=typeof item.requiredCategory==='string' && validCap(item.requiredCategory)?item.requiredCategory:undefined;
+  const rawPack=asRecord(item.packOverride);
+  const packOverride=rawPack && typeof rawPack.amount==='number' && Number.isFinite(rawPack.amount) && rawPack.amount>0 && rawPack.amount<=100000
+    && (rawPack.unit==='g' || rawPack.unit==='mL') ? { amount: rawPack.amount, unit: rawPack.unit } as const : undefined;
   return {id:item.id,product,quantity,minimum:Math.min(quantity,count(item.minimum,quantity)),maximum:count(item.maximum,maxPackages),
-    locked:item.locked===true,substitute:item.substitute!==false,resize:item.resize===true,preferBrand:item.preferBrand===true,members:ids(item.members),...(requiredCategory && {requiredCategory})};
+    locked:item.locked===true,substitute:item.substitute!==false,resize:item.resize===true,preferBrand:item.preferBrand===true,members:ids(item.members),
+    ...(requiredCategory && {requiredCategory}), ...(packOverride && {packOverride})};
 }
 function unique<T extends {id:string}>(items:T[]) {
   return [...new Map(items.map((item)=>[item.id,item])).values()];

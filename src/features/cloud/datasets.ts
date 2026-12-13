@@ -1,14 +1,15 @@
-import { diaryKey, parseDiary } from '../nutrition/store.ts';
 import {asRecord} from '../../../shared/label-text.ts';
 import {parseProfileStore,storageKey} from '../profiles/profiles.ts';
 import {parseComparison,comparisonKey} from '../comparison/store.ts';
 import {productIdentity} from '../comparison/compare.ts';
-import {basketKey,parseBasket} from '../basket/store.ts';
 import {historyKey,parseHistory} from './history.ts';
 import {stripImages,workspaceKey} from './policy.ts';
 
+// The Smart Grocery Basket feature was retired: its dataset is no longer read,
+// written or synced. Existing local/cloud basket records are left untouched
+// (never destructively deleted) and are simply ignored by the app.
 export const groups={profiles:'Household profiles and allergies',history:'Saved scans and history',comparisons:'Saved comparison',
-  baskets:'Active and named grocery baskets',preferences:'Theme and sidebar preferences', nutrition:'Private nutrition logs and targets'} as const;
+  preferences:'Theme and sidebar preferences'} as const;
 export type Group=keyof typeof groups;
 export const groupKeys=Object.keys(groups) as Group[];
 const comparisonMeta='foodlens.comparison.cloud-meta.v1';
@@ -32,7 +33,6 @@ function comparisonSnapshot(value:unknown) {
 export function normalizeDataset(kind:Group,value:unknown):Dataset {
   const data=asRecord(stripImages(value));
   switch(kind) {
-    case 'nutrition': return parseDiary(enc(data??{}));
     case 'profiles': return parseProfileStore(enc(data??{}));
     case 'history': return {version:1,entries:parseHistory(enc(data??{})).map((entry)=>{
       const identity=productIdentity(entry.product.result);
@@ -43,10 +43,6 @@ export function normalizeDataset(kind:Group,value:unknown):Dataset {
       const savedComparisons=[...new Map(snapshots.map((entry)=>[entry.title,entry])).values()];
       return {version:1,...comparisonSnapshot(data),savedComparisons};
     }
-    case 'baskets': {
-      const {library:_library,undo:_undo,savedPlans,budget,...plan}=parseBasket(enc(data??{}));
-      return {...plan,...(budget!==undefined&&{budget}),savedPlans:savedPlans??[]};
-    }
     case 'preferences': return {version:1,...(['light','dark','system'].includes(String(data?.theme))&&{theme:data?.theme}),
       ...(['expanded','collapsed'].includes(String(data?.sidebar))&&{sidebar:data?.sidebar})};
   }
@@ -56,12 +52,10 @@ export const emptyDataset=(kind:Group)=>normalizeDataset(kind,undefined);
 export function readDataset(kind:Group,owner:string,storage:LocalData):Dataset {
   const get=(key:string)=>storage.getItem(workspaceKey(key,owner));
   switch(kind) {
-    case 'nutrition':return normalizeDataset(kind,json(get(diaryKey)));
     case 'profiles':return normalizeDataset(kind,json(get(storageKey)));
     case 'history':return normalizeDataset(kind,json(get(historyKey)));
     case 'comparisons':return normalizeDataset(kind,{...asRecord(json(get(comparisonKey))),...asRecord(json(get(comparisonMeta))),
       basis:get(comparisonBasisKey)??undefined});
-    case 'baskets':return normalizeDataset(kind,json(get(basketKey)));
     case 'preferences':return normalizeDataset(kind,{theme:get(themeKey),sidebar:get(sidebarKey)});
   }
 }
@@ -84,7 +78,6 @@ export function writeDataset(kind:Group,owner:string,payload:unknown,storage:Loc
       set(storageKey,enc({...cloud,profiles}));
       break;
     }
-    case 'nutrition':set(diaryKey,enc(checked));break;
     case 'history':set(historyKey,enc(checked));break;
     case 'comparisons': {
       const keep=parseComparison(storage.getItem(workspaceKey(comparisonKey,owner)));
@@ -95,11 +88,6 @@ export function writeDataset(kind:Group,owner:string,payload:unknown,storage:Loc
       set(comparisonMeta,enc({title:checked.title,savedComparisons:checked.savedComparisons}));
       set(comparisonKey,enc({version:1,products}));
       set(comparisonBasisKey,basis(checked.basis)??null);
-      break;
-    }
-    case 'baskets': {
-      const local=parseBasket(storage.getItem(workspaceKey(basketKey,owner)));
-      set(basketKey,enc({...checked,library:local.library}));
       break;
     }
     case 'preferences':set(themeKey,typeof checked.theme==='string'?checked.theme:null);set(sidebarKey,typeof checked.sidebar==='string'?checked.sidebar:null);break;
@@ -137,11 +125,9 @@ export function mergeGuest(kind:Group,local:Dataset,guestData:Dataset):Dataset|u
 
 export function describeDataset(kind:Group,data:Dataset) {
   switch(kind) {
-    case 'nutrition':return `${Array.isArray(data.entries)?data.entries.length:0} consumption entries, with dates, portions, notes, saved evidence and profile targets. May reveal sensitive health information.`;
     case 'profiles':return `${Array.isArray(data.profiles)?data.profiles.length:0} profiles, including names, goals and allergies. Photos stay on this device.`;
     case 'history':return `${Array.isArray(data.entries)?data.entries.length:0} saved analyses with label text and source references.`;
     case 'comparisons':return `${Array.isArray(data.products)?data.products.length:0} comparison products and ${Array.isArray(data.savedComparisons)?data.savedComparisons.length:0} named comparisons with label evidence, bases and prices.`;
-    case 'baskets':return `${Array.isArray(data.items)?data.items.length:0} active basket lines and ${Array.isArray(data.savedPlans)?data.savedPlans.length:0} named plans. Includes budgets, prices and assigned household IDs.`;
     case 'preferences':return 'Theme and sidebar settings.';
   }
 }

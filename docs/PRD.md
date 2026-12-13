@@ -2,7 +2,7 @@
 
 ## Purpose and audience
 
-FoodLens 360 helps shoppers compare packaged foods and understand their labels. Local household profiles store separate preferences. Tech Expo 2027 will demonstrate these workflows with a curated packaged food catalog. Future diaries can combine scanned products and manually entered meals.
+FoodLens 360 helps shoppers compare packaged foods and understand their labels. Local household profiles store separate preferences. Tech Expo 2027 will demonstrate these workflows with a curated packaged food catalog.
 
 ## Requirements
 
@@ -17,11 +17,10 @@ FoodLens 360 helps shoppers compare packaged foods and understand their labels. 
 | Allergen warnings | Highlight declared ingredients and precautionary statements separately. Match supported English, Hindi and Gujarati declarations regardless of interface language. Flag unreadable, unclear or missing information and prompt users to check the package. Unknown information never produces a safe-to-eat result. |
 | Product comparison | Compare two to four scanned products on the same basis, including label evidence, ingredient differences, warnings, profile matches and available prices. Reuse existing scans locally. See [Phase 6A](COMPARISON.md). |
 | Budget optimization | Accept a budget and user-entered or sourced prices. Show feasible options and cost per comparable quantity with price date and location when available. Make price gaps and unmet constraints visible. |
-| Personal and household profiles | Add, edit and delete independent named profiles with local pictures, goals, dietary preferences, and allergies. Switch profiles from the packaged-food scanner. Store preferences locally and use them for browser-only label checks. Profiles and diary history can be synced with separate account consent. |
-| Nutrition tracking | Add, edit, and delete diary entries. Show daily totals and how much of the day's data is estimated or missing. Retain the basis of earlier entries when sources change. Keep failed saves open for retry and show the exact history period used. |
+| Personal and household profiles | Add, edit and delete independent named profiles with local pictures, goals, dietary preferences, and allergies. Switch profiles from the packaged-food scanner. Store preferences locally and use them for browser-only label checks. Profiles can be synced with separate account consent. |
 | Multilingual support | Offer English, Hindi and Gujarati preview copy. Format display values locally, keep evidence unchanged, and obtain bilingual review for safety and regulatory wording. |
 | Offline and PWA | Install on supported browsers. Reopen cached public routes, use local algorithms and saved records, and queue photos only after explicit local saving. Reconnection never begins analysis. |
-| AI Nutrition Coach | Explain selected packaged food, comparison, basket and diary evidence. Use local rules and calculations, optional Gemini question interpretation, and read-only application actions. Save chats locally only when enabled. |
+| AI Nutrition Coach | Personalized Nutrition & Meal Planner with 3-step lifestyle, allergy, cooking-setup, and Indian food-availability questionnaire; local ICMR–NIN meal schedule generation, safety & minor/clinical safeguards, single-meal swaps, practicality review, print/A4 multilingual PDF download, and optional consent-gated Gemini scheduling. |
 
 ## Nutrition evidence
 
@@ -32,7 +31,7 @@ FoodLens 360 helps shoppers compare packaged foods and understand their labels. 
 | Estimated | A value inferred from a recipe, reference table, model, or approximate portion. Display assumptions and a range where supported. Values derived from verified label data and an approximate portion are estimated. |
 | Unknown | Evidence is missing, conflicting, or unreadable and no supported estimate is available. |
 
-Personal data should be optional until needed for a feature. Show users which inputs are sent to external inference and offer manual entry when they decline. Provide export and deletion before a public pilot. Keep coaching focused on packaged-food evidence, recorded portions, and reviewed nutrition education.
+Personal data should be optional until needed for a feature. Show users which inputs are sent to external inference and offer manual entry when they decline. Provide export and deletion before a public pilot. Keep coaching focused on packaged-food evidence and reviewed nutrition education.
 
 ## Expo acceptance
 
@@ -49,21 +48,17 @@ Phase 6B offers on-demand alternatives from saved scans and India-tagged catalog
 
 Phase 7 classifies printed claims, independently checks supported rules, retains qualifiers and evidence, and explains when further information is needed. Claims are separate from product scores, rankings and allergy warnings. [Verification requirements and benchmark](CLAIM_VERIFICATION.md)
 
-## Grocery basket optimization
+## Grocery basket optimization (retired)
 
-Phase 8 preserves required shopping quantities and safety while comparing combinations with known prices. Users review changes before applying them. Basket nutrition describes purchased packages. [Requirements and limits](GROCERY_OPTIMIZATION.md)
+The Phase 8 Smart Grocery Basket was retired before Phase 14 deployment and removed from navigation, routing, cloud sync datasets and the Coach. Existing local and cloud basket records are retained untouched and ignored; no database migration was performed. Shopping-list planning now lives in the AI Nutrition Coach meal planner.
 
 ## Optional accounts and cloud copies
 
 Phase 9 supports verified email accounts, recovery, separate guest and account workspaces, and selective cloud sync with conflict review. Profiles and image-free analyses can remain local. Export and request deletion through Account Settings. [Privacy and sync requirements](CLOUD_SYNC.md)
 
-## Nutrition dashboard and diary
-
-Phase 10 separates consumption from scans and purchases. Users log portions from saved evidence or explicitly enter known nutrition, review recorded totals, and keep independent household histories. [Diary requirements](NUTRITION_TRACKING.md)
-
 ## Nutrition Coach
 
-Phase 11 offers local answers and optional Gemini interpretation. Only the typed question and available topic names are sent with consent. The answer displays calculated facts, supporting evidence and relevant limitations. [Coach requirements and safeguards](AI_NUTRITION_COACH.md)
+Phase 13 redesigns AI Nutrition Coach into a Personalized Nutrition & Meal Planner (`POST /api/planner`) with local allergy, diet, cooking-setup, minor-age, and clinical-review enforcement, optional consent-gated Gemini variety scheduling over pre-filtered safe meal IDs, and workspace-scoped local plan storage. [Coach and planner architecture](AI_NUTRITION_COACH.md)
 
 ## Multilingual and offline use
 

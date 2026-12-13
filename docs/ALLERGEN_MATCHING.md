@@ -6,7 +6,7 @@ Ruleset v2 recognizes English, Hindi and Gujarati in the same scan, independentl
 
 A direct match means the available words explicitly name that allergen or a specific source. Precautionary wording remains separate. Printed absence claims are shown with their evidence and need verification. Current scan and catalogue inputs do not establish verified relevant absence. Broad groups, unreadable text, unexplained words in dedicated allergen declarations, and regional ingredient words outside the screened vocabulary leave uncertainty visible. A readable ingredient channel and no word hit cannot establish that a product is safe.
 
-Comparison and ranking use the same allergy evidence as the scanner, diary, Coach and basket. Safety checks run before scoring and price. They withhold an unqualified recommendation when relevant evidence is unresolved. Logging a past intake remains available. No programmatic recommendation replaces checking the package or advice from the user's allergy care team.
+Comparison and ranking use the same allergy evidence as the scanner and Coach. Safety checks run before scoring and price. They withhold an unqualified recommendation when relevant evidence is unresolved. No programmatic recommendation replaces checking the package or advice from the user's allergy care team.
 
 ## Terms used by the matcher
 

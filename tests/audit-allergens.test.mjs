@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import {readCatalogueItem} from '../shared/catalogue.ts';
 import {isAnalysis,normalizeAnalysis} from '../shared/packaged-food.ts';
 import {matchProfileAllergens} from '../src/features/profiles/allergen-match.ts';
-import {safetyProblems,buildProblem} from '../src/features/basket/model.ts';
-import {changeBasket,emptyBasket,parseBasket} from '../src/features/basket/store.ts';
 import {compareMatches} from '../src/features/comparison/compare.ts';
 import {rankAlternatives} from '../src/features/alternatives/rank.ts';
 import {answerWithEvidence} from '../src/features/coach/evidence.ts';
@@ -36,10 +34,6 @@ test('AUD-01 retains Gujarati package declarations and excludes an older milk sc
   const match=matchProfileAllergens(['milk'],product.result.readings);
   assert.deepEqual(match.declared.map(({allergy})=>allergy),['milk']);
   assert.deepEqual(match.ingredients.map(({allergy})=>allergy),['milk']);
-  const basket=parseBasket(JSON.stringify(changeBasket(emptyBasket(),{type:'add',product})));
-  assert.match(safetyProblems(basket.items[0].product,[profile]).join(),/confirmed allergy conflict/);
-  const problem=buildProblem({...basket,budget:10000,members:[profile.id],shopping:'household'},[profile],[]);
-  assert.equal(problem.requirements[0].options.length,0);
   const other={id:'other',photoCount:1,result:scan([],'Ingredients: Rice','Rice biscuit')};
   assert.equal(rankAlternatives(other.result,[product],'en:biscuits',profile).rejected['Confirmed allergy conflict'],1);
   assert.equal(compareMatches([other,product],'hundred_g',profile).preferred,undefined);
@@ -92,7 +86,6 @@ test('AUD-01 catalogue keeps the original regional ingredient declaration alongs
   assert.ok(product);
   const result=matchProfileAllergens(['milk'],product.result.readings);
   assert.equal(result.ingredients[0].sources[0].evidence,'Open Food Facts: ખાંડ, દૂધ');
-  assert.match(safetyProblems(product,[profile]).join(),/confirmed allergy conflict/);
 });
 
 test('AUD-01 a complete-looking catalogue record still requires package evidence for an allergic profile',()=>{

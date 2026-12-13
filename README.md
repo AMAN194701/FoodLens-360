@@ -1,18 +1,18 @@
 # FoodLens 360
 
-FoodLens 360 is a proposed AI-powered food intelligence ecosystem for Tech Expo 2027 and potential startup development. It helps people understand packaged foods, compare options, and track what they eat.
+FoodLens 360 is a proposed AI-powered food intelligence ecosystem for Tech Expo 2027 and potential startup development. It helps people understand packaged foods, compare options, and plan household groceries.
 
 ## Product scope
 
 - Scan packaged foods by barcode or label photo, compare products, and see allergen warnings.
 - Personalize food scores, compare costs, and suggest options within a budget.
-- Manage family profiles, track nutrition, and ask an evidence-grounded Nutrition Coach about packaged foods and saved records. English, Hindi and Gujarati are available for supported parts of the interface.
+- Manage family profiles and ask an evidence-grounded Nutrition Coach about packaged foods and saved records. English, Hindi and Gujarati are available for supported parts of the interface.
 
 A **Verified label** value has been checked against a readable label for the exact product variant and serving basis. It represents what the label declares. **Estimated** nutrition comes from reference data, portions, recipes, or model inference. Estimates show their assumptions and a range when supported. Missing values appear as **Unknown**.
 
 ## Tech Expo 2027
 
-The proposed demo covers a packaged-food scan with barcode and label review, ingredient intelligence, profile-specific warnings, and comparison. The app uses React, TypeScript, and Tailwind CSS, with a Cloudflare Worker for Gemini label extraction. Future nutrition tracking can combine scanned packaged foods with manually entered meals.
+The proposed demo covers a packaged-food scan with barcode and label review, ingredient intelligence, profile-specific warnings, and comparison. The app uses React, TypeScript, and Tailwind CSS, with a Cloudflare Worker for Gemini label extraction.
 
 ## Run the frontend locally
 
@@ -59,7 +59,7 @@ Run `npm test` for the packaged-food checks with a simulated Gemini response. Ru
 
 [Gemini model and free-tier details](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite) · [Cloudflare local secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
 
-Reusable components and the navigation shell live in `src/components/`, route views in `src/pages/`, and sample records in `src/data/`.
+Reusable components and the navigation shell live in `src/components/`, route views in `src/pages/`, and public page copy in `src/data/`.
 
 ## Browser regression checks
 
@@ -92,21 +92,17 @@ After a scan, use **Find alternatives** to check saved scans and Open Food Facts
 
 After a scan, open **Marketing Claim Verification** to see how printed claims compare with readable nutrition and ingredient evidence under reviewed Indian rules. The cards show calculations, uncertainty and source photos. [Claim verification methodology](docs/CLAIM_VERIFICATION.md)
 
-## Planning groceries
+## Planning meals
 
-Use **Smart Grocery Basket** to save scanned products, enter prices, choose household profiles, and review a budget-constrained proposal. [Basket guide and measured benchmark](docs/GROCERY_OPTIMIZATION.md)
+Use the **AI Nutrition Coach** meal planner to build a weekly plan around your goals, available foods, cooking access, allergies and budget. [Planner guide](docs/AI_NUTRITION_COACH.md)
 
 ## Optional accounts and cloud sync
 
 FoodLens can continue as a guest. To enable email accounts and opt-in sync, see the [Supabase setup guide](docs/SUPABASE_SETUP.md), [schema](docs/DATABASE_SCHEMA.md), [authentication](docs/AUTHENTICATION.md), and [cloud sync guide](docs/CLOUD_SYNC.md).
 
-## Tracking what you ate
+## AI Nutrition Coach (Personalized Meal Planner)
 
-Use **Log Consumption** or **Add Food** to record actual portions. The dashboard shows daily readings, trends and optional personal targets. Diary sync requires separate consent. [Nutrition tracking guide](docs/NUTRITION_TRACKING.md)
-
-## Asking the Nutrition Coach
-
-Open **AI Nutrition Coach** to ask about a selected scan, comparison, grocery basket or recorded nutrition. Answers use the same FoodLens calculations and reviewed evidence as the source screens. Optional Gemini interpretation sends your typed question and available topic names only after you enable it. Optional conversation history stays in your current browser workspace. [Coach architecture and benchmark](docs/AI_NUTRITION_COACH.md)
+Open **AI Nutrition Coach** to complete a 3-step lifestyle, food-availability, and allergy questionnaire and generate a practical 7-day Indian meal planner (supporting multi-week rotation, single-meal swaps, practicality reviews, print, and A4 PDF download in English, Hindi, and Gujarati). Filtering against allergies, dietary rules, cooking facilities, and saved FoodLens packaged scans happens locally first. Optional Gemini variety personalization requires explicit consent and receives only pre-filtered safe meal IDs—never personal names, allergies, age/height/weight, or medical notes. Saved plans remain in your browser workspace. [Coach & planner architecture](docs/AI_NUTRITION_COACH.md)
 
 ## Language, installation and offline use
 

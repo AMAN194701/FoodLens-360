@@ -89,7 +89,7 @@ try {
   await page.getByRole('main').getByRole('link',{name:'FAQs',exact:true}).click();
   await page.getByText('Can I use FoodLens to check an allergy?',{exact:true}).click();
   await page.getByText('FoodLens highlights matching words',{exact:false}).waitFor();
-  for (const path of ['/','/scanner','/comparison','/nutrition','/basket','/coach','/profile']) {
+  for (const path of ['/','/scanner','/comparison','/coach','/profile']) {
     await page.goto(base+path);
     assert.equal(await page.locator('body').evaluate((element)=>getComputedStyle(element).backgroundColor),'rgb(18, 18, 18)');
     assert.equal(await page.locator('body').evaluate((element)=>getComputedStyle(element).color),'rgb(245, 245, 245)');

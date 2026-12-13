@@ -34,7 +34,6 @@ try {
   await page.getByRole('button',{name:'Reopen analysis'}).click();
   await page.getByRole('region',{name:'Packaged food analysis'}).waitFor();
   await page.getByRole('button',{name:'Add to comparison',exact:true}).click();
-  await page.getByRole('button',{name:'Add to basket',exact:true}).click();
   await page.setViewportSize({width:320,height:780});
   assert.ok(await page.getByRole('main').evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.equal(scans,1);

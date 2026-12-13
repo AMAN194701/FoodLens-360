@@ -1,4 +1,5 @@
 import { normalized } from '../../../shared/label-text.ts';
+import { hasBlockingManufacturerWarning } from '../../../shared/warnings.ts';
 import { unitScale } from '../../../shared/result-view.ts';
 import { inferredCategory, rankAlternatives } from '../alternatives/rank.ts';
 import { comparisonPrice, comparisonRows, productIdentity } from '../comparison/compare.ts';
@@ -18,14 +19,19 @@ export function basketCategory(product: ComparisonProduct) {
 }
 export const lineCategory=(line:BasketItem)=>line.requiredCategory??basketCategory(line.product);
 export const categoryName=(category:string)=>category.replace(/^en:/,'').replaceAll('-',' ');
-export function packageMeasure(product: ComparisonProduct) {
+export function packageMeasure(product: ComparisonProduct, override?: BasketItem['packOverride']) {
   const {pack}=comparisonPrice(product);
-  if (!pack || !/^\d+(?:\.\d+)?$/.test(pack.value)) return;
-  const {dimension,scale}=unitScale(pack.unit);
-  const amount=Number(pack.value)*(dimension==='l'?1000:scale);
-  if (!(amount>0) || !Number.isFinite(amount)) return;
-  if (dimension==='mass') return {amount,unit:'g'} as const;
-  if (dimension==='l' || dimension==='ml') return {amount,unit:'mL'} as const;
+  if (pack && /^\d+(?:\.\d+)?$/.test(pack.value)) {
+    const {dimension,scale}=unitScale(pack.unit);
+    const amount=Number(pack.value)*(dimension==='l'?1000:scale);
+    if (amount>0 && Number.isFinite(amount)) {
+      if (dimension==='mass') return {amount,unit:'g'} as const;
+      if (dimension==='l' || dimension==='ml') return {amount,unit:'mL'} as const;
+    }
+  }
+  if (override && override.amount > 0 && Number.isFinite(override.amount)) {
+    return { amount: override.amount, unit: override.unit } as const;
+  }
 }
 export function lineCost(product:ComparisonProduct,currency:Currency,quantity:number) {
   const price=product.purchase;
@@ -51,8 +57,8 @@ export function basketCost(items:BasketItem[],currency:Currency) {
 
 type Amount = { id:string; name:string; unit:string; minimum:number; maximum:number; openMin:boolean; openMax:boolean };
 type Aggregate = Amount & {covered:number;total:number};
-function lineNutrition(product:ComparisonProduct, quantity:number) {
-  const pack=packageMeasure(product);
+function lineNutrition(product:ComparisonProduct, quantity:number, override?: BasketItem['packOverride']) {
+  const pack=packageMeasure(product, override);
   if (!pack) return [];
   const basis=pack.unit==='g'?'hundred_g':'hundred_ml';
   return comparisonRows([product],basis).flatMap(({id,name,unit,cells})=>{
@@ -71,8 +77,8 @@ function lineNutrition(product:ComparisonProduct, quantity:number) {
 const key=(entry:Pick<Amount,'id'|'unit'>)=>JSON.stringify([entry.id,normalized(entry.unit)]);
 export function basketNutrition(items:BasketItem[]) {
   const rows=new Map<string,Aggregate>();
-  for (const {product,quantity} of items) {
-    for (const amount of lineNutrition(product,quantity)) {
+  for (const {product,quantity,packOverride} of items) {
+    for (const amount of lineNutrition(product,quantity,packOverride)) {
       const k=key(amount);
       const value=rows.get(k);
       if (value) {
@@ -98,7 +104,7 @@ export function proposalChanges(before:BasketItem[],after:BasketItem[]) {
   });
 }
 export function replacementQuantity(line:BasketItem, product:ComparisonProduct) {
-  const original=packageMeasure(line.product);
+  const original=packageMeasure(line.product, line.packOverride);
   const candidate=packageMeasure(product);
   if (!original || candidate?.unit!==original.unit || (!line.resize && candidate.amount!==original.amount)) return;
   const required=original.amount*line.minimum;
@@ -118,7 +124,7 @@ const vegetarianEvidence=(product:ComparisonProduct)=>product.result.readings.so
 export function safetyProblems(product:ComparisonProduct, consumers:HouseholdProfile[], substitute=false) {
   const issues:string[]=[];
   const {issues:scanIssues,readings,conflicts}=product.result;
-  if ([...readings,...conflicts].some(({field})=>field==='warnings')) issues.push('Manufacturer warning needs review');
+  if (hasBlockingManufacturerWarning(readings, conflicts)) issues.push('Manufacturer warning needs review');
   for (const {name,allergies,goals,custom} of consumers) {
     if (goals.includes('vegetarian')) {
       const animal = matchProfileAllergens(['egg','fish','crustaceans','molluscs'],readings);
@@ -188,7 +194,7 @@ export function lineOptions(basket:Basket,line:BasketItem,profiles:HouseholdProf
       if (!quantity) continue;
       const changed={...line,product,quantity};
       const changes=proposalChanges([line],[changed]);
-      const before=lineNutrition(line.product,line.quantity);
+      const before=lineNutrition(line.product,line.quantity,line.packOverride);
       const after=lineNutrition(product,quantity);
       const terms=active.flatMap((id)=>{
         const rule=scoreRules[id];
@@ -217,6 +223,56 @@ export function lineOptions(basket:Basket,line:BasketItem,profiles:HouseholdProf
   }
   const reason=safety.length ? safety.join('. ') : original===undefined ? 'Purchase price is missing in the basket currency' : 'No eligible comparable replacement';
   return {eligible,unpriced,reason:`${name}${line.locked?' (locked)':''}: ${reason}.`};
+}
+
+export type BasketReadiness = { ready: boolean; blockers: string[]; notices: string[] };
+export function basketReadiness(basket: Basket, profiles: HouseholdProfile[], candidates: ComparisonProduct[]): BasketReadiness {
+  const blockers: string[] = [];
+  const notices: string[] = [];
+  let knownMinCost = 0;
+  let allMinPriced = true;
+  let anySubstitution = false;
+  for (const line of basket.items) {
+    const name = productIdentity(line.product.result).name;
+    const { eligible, unpriced, reason } = lineOptions(basket, line, profiles, candidates);
+    const { consumers, unresolved } = intendedProfiles(line, basket, profiles);
+    const safety = safetyProblems(line.product, consumers);
+    const originalCost = lineCost(line.product, basket.currency, line.quantity);
+    const pack = packageMeasure(line.product);
+    if (unresolved) {
+      blockers.push(`${name}: select available household profiles and reassign any deleted members.`);
+    } else if (safety.length && !eligible.length) {
+      blockers.push(`${name}: conflicts with active allergy or label restrictions${unpriced.length ? ' — enter a price for an eligible alternative or reassign household consumers.' : '.'}`);
+    } else if (originalCost === undefined && !eligible.length) {
+      blockers.push(`Enter the missing price (${basket.currency}) for ${name}.`);
+    } else if (!eligible.length) {
+      blockers.push(reason);
+    }
+    if (!pack && !line.locked && line.substitute) {
+      notices.push(`Confirm the package size for ${name} to enable size-matched substitutions.`);
+    }
+    if (lineCategory(line) === 'uncategorized' && !line.locked && line.substitute) {
+      notices.push(`${name}: product category is unclear; no comparable category match is available.`);
+    } else if (eligible.length === 1 && !line.locked && line.substitute && !unpriced.length) {
+      notices.push(`${name}: no eligible replacement with better supported nutrition is available.`);
+    } else if (eligible.some((option) => option.substitution)) {
+      anySubstitution = true;
+    }
+    if (eligible.length) {
+      knownMinCost += Math.min(...eligible.map((option) => option.cost));
+    } else if (originalCost !== undefined) {
+      knownMinCost += originalCost;
+    } else {
+      allMinPriced = false;
+    }
+  }
+  if (basket.budget !== undefined && allMinPriced && knownMinCost > basket.budget && basket.items.length > 0) {
+    blockers.push(`Entered budget (${(basket.budget / 100).toFixed(2)} ${basket.currency}) is below the minimum feasible basket cost (${(knownMinCost / 100).toFixed(2)} ${basket.currency}).`);
+  }
+  if (!blockers.length && basket.items.length > 0 && !anySubstitution) {
+    notices.push('Your current basket already satisfies active constraints and no eligible substitutions were needed.');
+  }
+  return { ready: blockers.length === 0 && basket.items.length > 0, blockers: [...new Set(blockers)], notices: [...new Set(notices)] };
 }
 
 export function buildProblem(basket:Basket,profiles:HouseholdProfile[],candidates:ComparisonProduct[]):Problem<BasketOption> {

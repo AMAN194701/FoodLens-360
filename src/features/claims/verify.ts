@@ -19,11 +19,11 @@ export const outcomes = {
   'no-rule': 'No verified rule available',
 };
 type Status = keyof typeof outcomes;
-type Category = Rule['category'] | 'composition' | 'health' | 'certification' | 'promotional' | 'unclassified';
+type Category = Rule['category'] | 'rda' | 'composition' | 'health' | 'clinical' | 'certification' | 'promotional' | 'unclassified';
 export const categoryNames: Record<Category, string> = {
   content: 'Nutrient content', absence: 'Nutrient absence', 'non-addition': 'Non-addition', comparative: 'Comparative',
-  composition: 'Ingredients and composition', health: 'Health and function', certification: 'Certification',
-  promotional: 'General promotion', unclassified: 'Unclassified',
+  rda: 'Daily requirement (%RDA)', composition: 'Ingredients and composition', health: 'Health and nutrient-function',
+  clinical: 'Clinical evidence', certification: 'Certification', promotional: 'General promotion', unclassified: 'Unclassified',
 };
 const basisNames: Record<Basis, string> = {
   hundred_g: 'per 100 g', hundred_ml: 'per 100 mL', hundred_kcal: 'per 100 kcal', serving: 'per serving', energy_percent: 'of energy',
@@ -43,10 +43,12 @@ const measures: [RegExp, string][] = [
   [/\badded sugars?\b/, 'added_sugars'], [/\bsugars?\b/, 'sugars'], [/\bsodium\b/, 'sodium'],
   [/\bsaturated fat\b/, 'saturated_fat'], [/\btrans fat\b/, 'trans_fat'], [/\bfat\b/, 'fat'],
   [/\bfibre\b/, 'fibre'], [/\bprotein\b/, 'protein'], [/\benergy|\bcalori(?:e|es)\b/, 'energy'],
-  [/\biron\b/, 'iron'], [/\bcalcium\b/, 'calcium'], [/\bvitamin ([a-ek])\b/, 'vitamin'],
+  [/\biron\b/, 'iron'], [/\bcalcium\b/, 'calcium'], [/\bvitamin\s*k\s*2\b|\bk\s*2\b/, 'vitamin_k2'],
+  [/\bvitamin\s*d\b/, 'vitamin_d'], [/\bvitamin\s*c\b/, 'vitamin_c'], [/\bvitamin ([a-ek])\b/, 'vitamin'],
 ];
 const wordingRule = [...scheduleRules, noAddedSugar];
 const bare = /^(?:(?:total|added|saturated|trans|dietary)\s+)?(?:sugars?|fat|energy|calories?|protein|fibre|sodium|cholesterol|ingredients|allergens?|calcium|iron|vitamin [a-z]\d*)(?:\s*\(?(?:mg|g|kcal|kj)\)?)?$/i;
+const sloganPattern = /\b(?:baked with love|hand\s*made|crafted with care|home\s*style|traditional recipe|family favou?rite|authentic taste|delicious|crispy|crunchy|taste of)\b/;
 
 export function classifyClaims(readings: Reading[]): Claim[] {
   const groups = new Map<string, Reading[]>();
@@ -66,12 +68,15 @@ export function classifyClaims(readings: Reading[]): Claim[] {
     let type = rule?.id ?? 'unclassified';
     let subject: string | undefined;
     if (!rule) {
-      if (/\b(less|reduced|lower|more|higher|increased|twice|double|times|as much)\b/.test(text) && nutrient) category = 'comparative';
+      if (/\b(?:clinically (?:proven|tested|studied)|clinical (?:study|trial|evidence))\b/.test(text)) category = 'clinical';
+      else if (/\brda\b|\brecommended dietary allowance\b|\bdaily requirement\b/.test(text)) category = 'rda';
+      else if (/\b(less|reduced|lower|more|higher|increased|twice|double|times|as much)\b/.test(text) && nutrient) category = 'comparative';
       else if (/\b(organic|vegan|certified|jaivik bharat|halal|kosher)\b/.test(text)) category = 'certification';
-      else if (/\b(supports?|helps?|protects?|good for|improv\w+|maintains?|reduces? (?:the )?risk)\b/.test(text)) category = 'health';
+      else if (/\b(supports?|helps?|protects?|good for|improv\w+|maintains?|reduces? (?:the )?risk|nutrition for|for strong|strong bones|bone strength|bone health|immunity|immune)\b/.test(text)) category = 'health';
       else if (/\b(no added|without added)\b/.test(text)) category = 'non-addition';
       else if (/\b(no|free|without|zero)\b/.test(text)) category = 'absence';
       else if (/\b(high|low|rich|source of)\b/.test(text)) category = 'content';
+      else if (sloganPattern.test(text)) category = 'promotional';
       else if (/\b(natural|real|contains|made with|fortified|juice|whole grains?|pure|100\s*%)\b/.test(text)) category = 'composition';
       else category = 'promotional';
       subject = text === 'no palm oil' ? 'palm oil'
@@ -257,9 +262,12 @@ function compare(scan: SuccessfulScan, claim: Claim, products: ComparisonProduct
   const targets = products.filter(({source,result})=>{
     if (source || result===scan) return false;
     const named = productIdentity(result);
-    // Require a printed name and, when separately declared, the brand and variant.
+    // Require a printed name and, when separately declared, matching brand unless explicitly named in target.
+    const targetPhrase = phrase(target);
+    const brandConflict = named.brand && id.brand && phrase(named.brand) !== phrase(id.brand) && !targetPhrase.includes(phrase(named.brand));
+    if (brandConflict) return false;
     const forms = [`${named.brand ?? ''} ${named.name} ${named.variant ?? ''}`, `${named.name} ${named.variant ?? ''}`];
-    return named.name!=='Unnamed product' && forms.some((value)=>phrase(value)===phrase(target)) && named.category && id.category===named.category;
+    return named.name!=='Unnamed product' && forms.some((value)=>phrase(value)===targetPhrase) && named.category && id.category===named.category;
   });
   const reference = targets[0];
   if (!reference || targets.length!==1) return unresolved('A single matching scan with the explicitly named reference and a comparable food category is needed.');
@@ -306,14 +314,136 @@ function compare(scan: SuccessfulScan, claim: Claim, products: ComparisonProduct
     context:`Reference scan · ${referenceName}: ${other.sources.map(({photo,evidence})=>`Photo ${photo} · ${evidence}`).join(' / ')}`};
 }
 
+const rdaNutrientSpecs: { id: string; label: string; pattern: RegExp; unit: string; rda?: { min: number; max: number; note: string } }[] = [
+  { id: 'calcium', label: 'Calcium', pattern: /\bcalcium\b/, unit: 'mg', rda: { min: 1000, max: 1000, note: 'ICMR–NIN 2020 adult RDA: 1,000 mg/day (1,200 mg/day lactating/post-menopausal)' } },
+  { id: 'vitamin_d', label: 'Vitamin D', pattern: /\bvitamin\s*d(?:2|3)?\b/, unit: 'mcg', rda: { min: 15, max: 15, note: 'ICMR–NIN 2020 adult RDA: 600 IU (15 mcg)/day' } },
+  { id: 'vitamin_k2', label: 'Vitamin K2', pattern: /\b(?:vitamin\s*)?k\s*2\b/, unit: 'mcg' },
+  { id: 'iron', label: 'Iron', pattern: /\biron\b/, unit: 'mg', rda: { min: 19, max: 29, note: 'ICMR–NIN 2020 adult RDA: 19 mg/day (men), 29 mg/day (women)' } },
+  { id: 'vitamin_c', label: 'Vitamin C', pattern: /\bvitamin\s*c\b/, unit: 'mg', rda: { min: 65, max: 80, note: 'ICMR–NIN 2020 adult RDA: 65 mg/day (women), 80 mg/day (men)' } },
+];
+
+function assessRdaClaim(scan: SuccessfulScan, claim: Claim): Assessment {
+  const full = phrase([claim.wording, ...claim.qualifiers].join(' '));
+  const targetPct = Number(/\b(\d+(?:[.,]\d+)?)\s*%/.exec(full)?.[1]?.replace(',', '.') ?? '100');
+  const servingCountMatch = /\b(?:in|per|from)\s+(\d+(?:[.,]\d+)?)\s*(?:serv(?:e|ings?)|glass(?:es)?|cups?)\b|\b(\d+(?:[.,]\d+)?)\s*(?:serv(?:e|ings?)|glass(?:es)?|cups?)\s*(?:a\s+day|daily|per\s+day)\b/.exec(full);
+  const perSingleServe = /\b(?:per|in\s+(?:a|one|1))\s*serv(?:e|ing)\b/.test(full);
+  const servingCount = servingCountMatch ? Number((servingCountMatch[1] ?? servingCountMatch[2] ?? '1').replace(',', '.'))
+    : perSingleServe ? 1 : undefined;
+  const serving = servingBasis(scan.readings, scan.conflicts);
+  const prep = scan.readings.filter(({ field }) => field === 'preparation_instructions').map(({ value }) => value);
+  const matched = rdaNutrientSpecs.filter(({ pattern }) => pattern.test(full));
+  const checks: Check[] = [];
+  const evidence: Evidence[] = [];
+
+  for (const spec of matched) {
+    let reading = amountFor(scan, spec.id, 'serving', spec.unit);
+    if (!reading.range && spec.id === 'vitamin_d') {
+      const iuReading = amountFor(scan, 'vitamin_d', 'serving', 'IU');
+      if (iuReading.range) {
+        reading = { ...iuReading, range: divided(iuReading.range, exact(40), 1), text: `${iuReading.text} (${formatted(iuReading.range.min / 40)} mcg)` };
+      }
+    }
+    const perHundred = amountFor(scan, spec.id, 'hundred_g', spec.unit);
+    if (!reading.range && !perHundred.range) {
+      const genericK = spec.id === 'vitamin_k2' && amountFor(scan, 'vitamin_k', 'hundred_g', 'mcg').range;
+      checks.push({
+        basis: 'serving',
+        requirement: `${spec.label} contribution toward ${formatted(targetPct)}% RDA`,
+        calculation: genericK
+          ? 'Generic Vitamin K is listed, which does not establish Vitamin K2 without specific K2 evidence.'
+          : `No compatible ${spec.label} amount was read on this label.`,
+        status: 'unknown',
+        evidence: reading.evidence,
+      });
+      continue;
+    }
+    evidence.push(...(reading.evidence.length ? reading.evidence : perHundred.evidence));
+    if (!spec.rda) {
+      checks.push({
+        basis: reading.range ? 'serving' : 'hundred_g',
+        requirement: `${spec.label} contribution toward ${formatted(targetPct)}% RDA`,
+        calculation: `${reading.range ? `${reading.text} per serving` : `${perHundred.text} per 100 g`}. No separate Vitamin K2 adult RDA is established in the reviewed ICMR–NIN 2020 reference table.`,
+        status: 'unknown',
+        evidence: reading.evidence.length ? reading.evidence : perHundred.evidence,
+      });
+      continue;
+    }
+    if (!reading.range || !servingCount) {
+      const baseCalc = reading.range
+        ? `${reading.text} per serving (${serving ? `${serving.amount} ${serving.unit}` : 'serving'})`
+        : `${perHundred.text} per 100 g (serving size needed for per-serve %RDA)`;
+      const singlePct = reading.range ? divided(reading.range, { min: spec.rda.min, max: spec.rda.max, openMin: false, openMax: false }, 100) : undefined;
+      checks.push({
+        basis: reading.range ? 'serving' : 'hundred_g',
+        requirement: `${spec.label}: ${spec.rda.note}`,
+        calculation: `${baseCalc}${singlePct ? ` = ${formatted(singlePct.min)}${singlePct.min === singlePct.max ? '' : `–${formatted(singlePct.max)}`}% RDA per 1 serving. Number of servings referenced by the "${formatted(targetPct)}% RDA" claim is not stated.` : '.'}`,
+        status: 'unknown',
+        evidence: reading.evidence.length ? reading.evidence : perHundred.evidence,
+      });
+      continue;
+    }
+    const totalRange = { min: reading.range.min * servingCount, max: reading.range.max * servingCount, openMin: reading.range.openMin, openMax: reading.range.openMax };
+    const pct = divided(totalRange, { min: spec.rda.min, max: spec.rda.max, openMin: false, openMax: false }, 100);
+    const status = pct ? bound(pct, targetPct, '≥') : 'unknown';
+    checks.push({
+      basis: 'serving',
+      requirement: `${spec.label}: ${spec.rda.note}`,
+      calculation: `${reading.text} × ${servingCount} ${servingCount === 1 ? 'serving' : 'servings'} ÷ ${spec.rda.min === spec.rda.max ? spec.rda.min : `${spec.rda.min}–${spec.rda.max}`} ${spec.unit} = ${pct ? `${formatted(pct.min)}${pct.min === pct.max ? '' : `–${formatted(pct.max)}`}% RDA` : 'unavailable'}`,
+      status,
+      evidence: reading.evidence,
+    });
+  }
+
+  const contextParts = [
+    prep.length ? `Preparation directions on pack: ${prep.join('; ')}. Calculations above use the product alone (as sold) unless milk/water amounts are explicitly separated.` : '',
+    !servingCount ? 'Do not assume 100% RDA refers to a single serving unless the pack explicitly states the serving count.' : '',
+  ].filter(Boolean);
+  const allPass = checks.length > 0 && checks.every(({ status }) => status === 'pass');
+  const anyFail = checks.some(({ status }) => status === 'fail');
+  const anyPass = checks.some(({ status }) => status === 'pass');
+  const status: Status = allPass ? 'supported' : anyFail ? 'discrepancy' : anyPass ? 'partial' : 'insufficient';
+  const verdict = status === 'supported'
+    ? 'Declared amounts on the product alone meet the referenced Indian adult RDA percentages for the specified servings.'
+    : status === 'discrepancy'
+      ? 'At least one declared nutrient falls short of the stated %RDA for the specified servings on the product alone.'
+      : 'Per-serving or per-100 g nutrient calculations are shown below, while missing serving counts, preparation ingredients, or unestablished references leave the full %RDA claim unresolved.';
+  return {
+    claim,
+    status,
+    verdict,
+    checks,
+    evidence,
+    reference: { title: 'ICMR–NIN 2020 adult RDA table', url: rdaSource },
+    context: contextParts.join(' ') || undefined,
+  };
+}
+
 function labelLimits(scan: SuccessfulScan, claim: Claim): Assessment {
   const base = {claim,checks:[],evidence:[]};
   const text = phrase([claim.wording,...claim.qualifiers].join(' '));
+  if (claim.category === 'promotional') {
+    return { ...base, status: 'no-rule', verdict: 'This is a general promotional slogan rather than a measurable nutritional or clinical claim.' };
+  }
+  if (claim.category === 'clinical') {
+    return {
+      ...base, status: 'external',
+      verdict: 'Product-specific clinical study evidence (trial design, population, dosage, and duration) is necessary and cannot be verified from the package label alone.',
+      reference: { title: 'FSSAI Advertising & Claims · Clinical / Health claims', url: compendium + '#page=4' },
+    };
+  }
   if (claim.category==='health') {
-    const namedNutrient = claim.nutrient ?? (/\bvitamin d\b/.test(text)?'vitamin_d':undefined);
-    const role = namedNutrient && scan.nutrients.some(({id})=>id===namedNutrient) ? nutrientKnowledge(namedNutrient) : undefined;
-    return {...base,status:'external',verdict:'A label can describe a nutrient function. Evidence about this product and any required approval are needed to establish the claimed benefit.',
-      context:role?.role,reference:role?{title:`General nutrition reference · ${role.name}`,url:role.source}:
+    const inferred = /\bbone/.test(text)
+      ? ['calcium', 'vitamin_d', 'vitamin_k']
+      : /\bimmunit/.test(text) ? ['vitamin_c', 'vitamin_d', 'zinc'] : [];
+    const relevantIds = [...new Set([...(claim.nutrient ? [claim.nutrient] : []), ...inferred])];
+    const roles = relevantIds.flatMap((id) => {
+      const has = scan.nutrients.some((entry) => entry.id === id || (id === 'vitamin_k' && /^vitamin_k[12]$/.test(entry.id)) || (id === 'vitamin_d' && /^vitamin_d[23]$/.test(entry.id)));
+      const info = has ? nutrientKnowledge(id) : undefined;
+      return info ? [info] : [];
+    });
+    return {...base,status:'external',verdict:'Established nutrient roles can be explained, while product-specific health outcomes depend on total diet, servings, and clinical evidence.',
+      context: roles.map(({ role }) => role).join(' ') || undefined,
+      reference: roles[0] ? {title:`General nutrition reference · ${roles[0].name}`,url:roles[0].source} :
         {title:'FSSAI health claims · Regulation 7',url:compendium+'#page=4'}};
   }
   if (claim.category==='certification' || claim.subject==='gluten') {
@@ -347,6 +477,7 @@ export function assessClaims(scan: SuccessfulScan, products: ComparisonProduct[]
     if (claim.uncertain) return {claim,status:'insufficient',verdict:'The claim or its linked conditions could not be read clearly or disagree across photos.',checks:[],evidence:[]};
     if (claim.rule===noAddedSugar) return nonAddition(scan,claim);
     if (claim.rule) return numeric(scan,claim,claim.rule);
+    if (claim.category === 'rda') return assessRdaClaim(scan, claim);
     return claim.category==='comparative' ? compare(scan,claim,products) : labelLimits(scan,claim);
   });
 }

@@ -1,6 +1,7 @@
 import { deduplicateReadings } from '../../../shared/result-view.ts';
 import { identityText, barcodeDigits, isBarcode } from '../../../shared/product-match.ts';
 import { ingredientInsights } from '../../../shared/ingredient-intelligence.ts';
+import { hasBlockingManufacturerWarning } from '../../../shared/warnings.ts';
 import { comparisonBases, comparisonRows, productIdentity } from '../comparison/compare.ts';
 import { matchProfileAllergens } from '../profiles/allergen-match.ts';
 import { foodLensMatchOnBasis, scoreRules } from '../profiles/match-score.ts';
@@ -63,7 +64,7 @@ function preparation(result: SuccessfulScan) {
   return result.readings.some(({field})=>field==='preparation_instructions') || result.nutrients.some(({basis})=>/\b(?:prepared|with milk|reconstitut\w*|as consumed)\b/i.test(basis));
 }
 function safety(result: SuccessfulScan, profile: Profile, catalogue: boolean) {
-  if ([...result.readings,...result.conflicts].some(({field})=>field==='warnings')) return 'Manufacturer warning';
+  if (hasBlockingManufacturerWarning(result.readings, result.conflicts)) return 'Manufacturer warning';
   if (!profile.allergies.length) return;
   const applied = matchProfileAllergens(profile.allergies,result.readings);
   if (applied.declared.length || applied.ingredients.length) return 'Confirmed allergy conflict';

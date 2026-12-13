@@ -9,11 +9,11 @@ Signing in or registering does not import or upload guest information. Account S
 - Household profiles include names, goals, allergies, dietary notes and active profile selection. Profile photos stay local.
 - History includes explicitly saved extraction results, source references, claims and historical assessment metadata. Package photos and scan thumbnails are excluded.
 - Comparisons include current products and named snapshots, prices, and the selected measurement basis.
-- Baskets include budgets, categories, purchase prices, assignments, and optimization settings. Raw photos, basket library caches, undo history, and unapplied optimization proposals are excluded.
 - Preferences include selected theme and sidebar state.
-- Private nutrition logs and targets require their own opt-in. This group includes portions, local dates and notes, image-free label snapshots, and personal limits. Previously enabled groups never enable the diary.
 
-Import compares stable IDs. Existing identical records deduplicate; conflicting records with the same ID require review. If current comparison, basket or preference data differs, import preserves both workspaces and avoids automatic replacement. Guest records are retained even after successful import.
+The former baskets dataset was retired with the Smart Grocery Basket feature: it is no longer read, written or synced, and existing cloud records are left untouched (ignored, never deleted). No schema migration was performed.
+
+Import compares stable IDs. Existing identical records deduplicate; conflicting records with the same ID require review. If current comparison or preference data differs, import preserves both workspaces and avoids automatic replacement. Guest records are retained even after successful import.
 
 ## Sync and conflicts
 
@@ -25,7 +25,7 @@ Cloud deletion replaces the selected dataset with an empty copy after confirmati
 
 ## Limits
 
-This phase uses dataset-level conflict review, manual sync, and a 2 MB payload limit per group. Comparisons permit four products per snapshot. Named comparison and grocery basket limits are eight and four respectively. Saved history is capped at 50 records. A signed-out or expired account workspace is inaccessible through the normal UI until the same account signs in again. Shared household membership between separate Supabase users and private image backup remain future work.
+This phase uses dataset-level conflict review, manual sync, and a 2 MB payload limit per group. Comparisons permit four products per snapshot. The named comparison limit is eight. Saved history is capped at 50 records. A signed-out or expired account workspace is inaccessible through the normal UI until the same account signs in again. Shared household membership between separate Supabase users and private image backup remain future work.
 
 ## Nutrition Coach conversations
 

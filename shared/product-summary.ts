@@ -2,6 +2,7 @@ import { deduplicateReadings, nutrientView, servingBasis, unitScale } from './re
 import type { DisplayNutrient, LabelResult } from './result-view.ts';
 import { ingredientInsights } from './ingredient-intelligence.ts';
 import { nutrientKnowledge } from './nutrient-knowledge.ts';
+import { partitionWarnings } from './warnings.ts';
 
 type SummaryPoint = { id: string; kind: 'positive' | 'consider'; text: string; photos: number[] };
 type Basis = 'serving' | 'hundred_g' | 'hundred_ml';
@@ -19,7 +20,7 @@ const limits = [
 ] as const;
 const quantity = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
 const prepared = /\b(?:prepared|reconstitut\w*|as consumed|with (?:milk|water|yogurt|curd)|dilut\w*)\b/i;
-const confectionery = /\b(?:confectionery|cand(?:y|ies)|sugar.coated chocolates?|chocolate (?:bars?|pieces|buttons|drops|sweets))\b/i;
+const confectionery = /\b(?:confectionery|cand(?:y|ies)|toffees?|fudge|caramels?|sugar.coated chocolates?|milk chocolate|dark chocolate|white chocolate|chocolate (?:bars?|pieces|buttons|drops|sweets)|chocolate(?!\s+(?:powder|protein|drink|mix|milk|biscuit|cookie|wafer|cereal|oats|flavour|flavor)))\b/i;
 
 function nutrientId(id: string | null) {
   return id?.replace(/^(vitamin_d)[23]$|^(vitamin_k)[12]$/, '$1$2');
@@ -35,7 +36,10 @@ export function buildSummary(result: LabelResult, goals: readonly string[] = [])
   const facts = deduplicateReadings(result.readings);
   const names = facts.filter(({ field }) => field === 'product_name');
   const name = names.length === 1 && !result.conflicts.some(({ field }) => field === 'product_name') ? names[0]?.value : undefined;
-  const safety = facts.filter(({ field }) => ['declared_allergens', 'precautionary_allergens', 'warnings', 'expiry_date'].includes(field));
+  const brand = facts.find(({ field }) => field === 'brand')?.value;
+  const category = facts.find(({ field }) => field === 'product_category')?.value;
+  const safety = facts.filter(({ field }) => ['declared_allergens', 'precautionary_allergens', 'warnings', 'expiry_date', 'mfg_date'].includes(field));
+  const warningGroups = partitionWarnings(safety);
   const declared = safety.filter(({ field }) => field === 'declared_allergens');
   const traces = safety.filter(({ field }) => field === 'precautionary_allergens');
   const serving = servingBasis(result.readings, result.conflicts);
@@ -53,7 +57,7 @@ export function buildSummary(result: LabelResult, goals: readonly string[] = [])
     return { entry, value, basis, lower: ['=', '>', '≥'].includes(operator), upper: ['=', '<', '≤'].includes(operator) };
   }
   const sweet = confectionery.test(name ?? '') || facts.some(({ field, value }) =>
-    field === 'variant' && confectionery.test(value));
+    (field === 'variant' || field === 'product_category') && confectionery.test(value));
   const priorities = [
     ...positives.filter((rule) => goals.includes(rule[3]) || (rule[0] === 'protein' && goals.includes('fitness'))),
     ...positives.filter((rule) => !goals.includes(rule[3]) && !(rule[0] === 'protein' && goals.includes('fitness'))),
@@ -112,6 +116,12 @@ export function buildSummary(result: LabelResult, goals: readonly string[] = [])
     const key = id === 'sugars' || id === 'added_sugars' ? 'sugar' : nutrientId(id);
     return key && !disputed.has(nutrientId(id)) && value !== null && operator === '=' ? [key] : [];
   })).size >= 3);
+  const hasIngredients = facts.some(({ field }) => field === 'ingredients');
+  const missingInfo = [
+    ...(!name ? ['product name'] : []),
+    ...(!result.nutrients.some(({ value }) => value !== null) ? ['nutrition facts'] : []),
+    ...(!hasIngredients ? ['ingredients list'] : []),
+  ];
   const verdict = sugarHeavy ? 'Best enjoyed occasionally'
     : limitation || smallProtein ? 'Consider alternatives for your goals'
       : positiveGoal && comparable ? 'Better aligned with your goals'
@@ -121,13 +131,17 @@ export function buildSummary(result: LabelResult, goals: readonly string[] = [])
     : strong.length ? `The label shows meaningful amounts of ${strong.join(' and ')} for the amounts shown.`
       : printed.some(({ basis }) => prepared.test(basis)) && ![...byBasis.values()].some((items) => items.length)
         ? 'The readable amounts are for the prepared product. Check what the instructions ask you to add.'
-        : 'The readable label helps you compare amounts for the portion you normally eat.';
+        : verdict.startsWith('Insufficient') && hasIngredients
+          ? 'Nutrition readings are limited, so this summary reflects the readable ingredients and available label facts.'
+          : 'The readable label helps you compare amounts for the portion you normally eat.';
   const preparation = facts.some(({ field }) => field === 'preparation_instructions');
   const guidance = limitation ? `If you’re limiting ${limitation.title}, compare it with alternatives on the same basis.`
     : smallProtein ? 'For your protein goal, compare the amount per serving with other options.'
     : verdict.startsWith('Insufficient') ? (benefits.length || concerns.length
       ? 'Use the readings below to compare the nutrients that matter to you. The scan does not support an overall recommendation.'
-      : 'The scan does not show enough comparable amounts for a nutrition recommendation.')
+      : hasIngredients
+        ? 'Review the ingredient notes and safety panel below. Add a clear photo of the full nutrition table for a complete assessment.'
+        : 'The scan does not show enough comparable amounts for a nutrition recommendation.')
       : (positiveGoal ? 'Compare how much your usual serving contributes to your goal.'
         : sugarHeavy ? 'Keep portions small if you choose it.'
           : 'Compare the amounts below on the same basis and check your usual portion.');
@@ -138,8 +152,8 @@ export function buildSummary(result: LabelResult, goals: readonly string[] = [])
     traces.length ? `Check possible traces: ${traces.map(({ value }) => value).join(' · ')}.` : '',
   ].filter(Boolean).join(' ');
 
-  return { name, verdict, overview, guidance: guidance + (preparation && !/instructions/.test(overview) ? ' Check the preparation instructions before comparing.' : ''),
-    useful, caution, safety, ingredientConcern, declared: declared.length > 0, points };
+  return { name, brand, category, verdict, overview, guidance: guidance + (preparation && !/instructions/.test(overview) ? ' Check the preparation instructions before comparing.' : ''),
+    useful, caution, safety, warningGroups, missingInfo, ingredientConcern, declared: declared.length > 0, points };
 }
 
 export function validateSummaryOrder(value: unknown, points: SummaryPoint[]) {

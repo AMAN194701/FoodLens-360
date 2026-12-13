@@ -62,7 +62,7 @@ try {
   let cacheBytes=0;
   for(const path of paths)cacheBytes+=(await stat(join('dist',path))).size;
   assert.ok(paths.includes('/index.html'));
-  assert.ok(paths.some((path)=>path.includes('optimizer.worker-')));
+  assert.ok(paths.every((path)=>!path.includes('optimizer.worker')));
   assert.ok(paths.every((path)=>!path.startsWith('/api/')));
   const locale=page.locator('.locale-tools select');
   const localeStart=performance.now();
@@ -96,14 +96,15 @@ try {
   await personalWarnings.getByRole('heading',{name:'Direct matches in declared allergens'}).waitFor();
   assert.match(await personalWarnings.innerText(),/Milk · દૂધ/);
   await page.getByRole('heading',{name:'Marketing Claim Verification'}).waitFor();
-  for(const [route,title] of [['/comparison','Product Comparison'],['/basket','Smart Grocery Basket'],['/nutrition','Nutrition Dashboard'],['/coach','FoodLens AI Coach']]){
+  for(const [route,title] of [['/comparison','Product Comparison'],['/coach','FoodLens AI Coach']]){
     await page.goto(base+route);
     await page.getByRole('heading',{name:title,exact:true}).waitFor();
   }
   await locale.selectOption('gu');
-  await page.getByLabel('તમારો પ્રશ્ન').fill('પ્રોટીન શું છે?');
-  await page.getByRole('button',{name:'મોકલો',exact:true}).click();
-  await page.getByText(/શરીર સ્નાયુઓ સહિત પેશીઓ/).waitFor();
+  await page.getByRole('button',{name:'આગળ વધો'}).click();
+  await page.getByRole('button',{name:'આગળ વધો'}).click();
+  await page.getByRole('button',{name:'મારી ભોજન યોજના બનાવો'}).click();
+  await page.getByRole('heading',{name:'સોમવાર'}).waitFor();
   await locale.selectOption('en');
 
   await page.evaluate(()=>new Promise((resolve,reject)=>{

@@ -9,7 +9,6 @@ After a successful first online visit, FoodLens can reopen the public applicatio
 | Shell, homepage, language selection, themes and supported routes | Yes | First asset download and app updates |
 | Saved products, summaries, Match Score, ingredients, allergies and marketing claim checks | Yes, from available local analyses | Extraction from a new photo |
 | Product comparison and grocery optimization | Yes, from previously saved results and prices | New label extraction or catalogue discovery |
-| Nutrition diary and targets | Yes, including new entries and analyses of recorded intake | Optional authorized cloud sync |
 | Alternatives | Saved scans and eligible cached category records, with source and retrieval date | Broader Open Food Facts lookup |
 | Nutrition Coach | Supported local questions and locally available evidence | Optional Gemini question interpretation |
 | Camera, photo upload and pending drafts | Yes on capable secure-context browsers | Submission of a pending scan for Gemini analysis |
@@ -20,7 +19,7 @@ Connection status reflects browser signals. Provider failures are handled by the
 
 ## What is stored
 
-Existing versioned browser storage holds profiles, saved histories, comparisons, baskets, diaries and optional Coach conversations. Guest and account-specific keys remain unchanged, so existing records need no migration. The `foodlens-offline` IndexedDB database adds two stores.
+Existing versioned browser storage holds profiles, saved histories, comparisons and optional Coach conversations. (Retired basket records are left untouched and ignored.) Guest and account-specific keys remain unchanged, so existing records need no migration. The `foodlens-offline` IndexedDB database adds two stores. When a user confirms that uncertain multi-photo readings belong to one package, the merged unified analysis is written back into the draft (`confirmDraftResult`) under an updatedAt guard, so reopening the draft after a reload shows the single merged record with its per-photo evidence and user-confirmation attribution intact.
 
 - `scan-drafts` keys records by workspace and draft ID. Each draft records creation and edit timestamps, up to five photos, an explicit approval timestamp, attempt count, expiring submission lease and retry time. After a successful analysis, it retains structured readings in place of stored photos. These results can be reopened or explicitly saved to Scan History, from which existing export and cloud consent flows apply.
 - `public-catalogue` stores up to 12 bounded category results with retrieval timestamps. It retains validated catalogue data and attribution, using the same eligibility rules as online alternatives. Offline access expires after 24 hours. Old entries are pruned on the next successful write. Barcode lookup keys and individual barcode matches are not stored in this persistent cache. The store has no account identifiers or private application data. Use **Device storage** in the scanner to inspect or clear it. Images remain external and no generic image cache is added.

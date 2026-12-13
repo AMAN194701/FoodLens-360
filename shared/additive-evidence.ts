@@ -65,4 +65,14 @@ export const additiveEvidence = {
     caution: 'Anyone who specifically avoids this wax can look for carnauba or 903.',
     concern: 'Evidence depends on exposure', references: [efsa('903', '2012.2880')],
   },
+  '950': {
+    purpose: 'Acesulfame potassium (Acesulfame K) is a high-intensity non-sugar sweetener used to add sweetness without sugar calories.',
+    consideration: 'In 2025, EFSA set an acceptable daily intake of 15 mg/kg body weight per day and found no safety concern at estimated dietary exposures. Separately, WHO advises against using non-sugar sweeteners for weight control. The label does not disclose the amount used.',
+    caution: 'People limiting non-sugar sweeteners or tracking sweetener intake.',
+    concern: 'Evidence depends on exposure',
+    references: [
+      { title: 'EFSA re-evaluation of acesulfame K E 950 (2025)', url: 'https://doi.org/10.2903/j.efsa.2025.9317', reviewed: '2026-12-11' },
+      { title: 'FDA aspartame and other sweeteners', url: 'https://www.fda.gov/food/food-additives-petitions/aspartame-and-other-sweeteners-food', reviewed: '2026-12-06' },
+    ],
+  },
 } as const;

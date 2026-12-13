@@ -72,7 +72,7 @@ test('ingredient codes retain evidence and unknowns never invent names or effect
 });
 
 test('navigation and scanner routes retain packaged features only',()=>{
-  assert.deepEqual(navigation.map(({to})=>to),['/','/scanner','/comparison','/nutrition','/basket','/coach','/profile']);
+  assert.deepEqual(navigation.map(({to})=>to),['/','/scanner','/comparison','/coach','/profile']);
   const source=readFileSync(new URL('../src/App.tsx',import.meta.url),'utf8');
-  assert.doesNotMatch(source,/path="(?:freshness|cooked)"/);
+  assert.doesNotMatch(source,/path="(?:freshness|cooked|nutrition)"/);
 });

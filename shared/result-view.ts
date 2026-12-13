@@ -57,14 +57,29 @@ export function servingBasis(readings: Reading[], conflicts: LabelResult['confli
   return { ...size, sources };
 }
 
-function safeBasis(text: string, serving?: ServingBasis) {
+function safeBasis(text: string, serving?: ServingBasis, allowInferredServing = false) {
   const direct = comparableBasis(text);
   if (direct) return direct;
   const portion = /^per serving\s*\((\d+(?:[.,]\d+)?)\s*(kg|g|mg|ml|l)\)$/.exec(nutritionBasisText(text));
-  if (portion && serving) {
+  if (portion) {
     const size = measure((portion[1] ?? '').replace(',', '.'), portion[2] ?? '');
-    if (size?.amount === serving.amount && size.unit === serving.unit) return 'serving';
+    if (serving) {
+      if (size?.amount === serving.amount && size.unit === serving.unit) return 'serving';
+    } else if (allowInferredServing && size) {
+      return 'serving';
+    }
   }
+}
+
+function unambiguousHeaderServing(nutrients: Nutrient[]) {
+  const sizes = nutrients.flatMap((entry) => {
+    if (preparation.test(entry.basis)) return [];
+    const portion = /^per serving\s*\((\d+(?:[.,]\d+)?)\s*(kg|g|mg|ml|l)\)$/.exec(nutritionBasisText(entry.basis));
+    const size = portion ? measure((portion[1] ?? '').replace(',', '.'), portion[2] ?? '') : undefined;
+    return size ? [size] : [];
+  });
+  const first = sizes[0];
+  return !!first && sizes.every((item) => item.amount === first.amount && item.unit === first.unit);
 }
 
 function nutrientKey(entry: Nutrient) {
@@ -76,12 +91,13 @@ export function nutrientView(nutrients: Nutrient[], view: NutritionView, serving
   const printed = [...gather(nutrients, nutrientKey).values()]
     .flatMap((sources) => sources[0] ? [{ ...sources[0], calculated: false, sources }] : []);
   if (view === 'printed') return printed;
+  const allowInferredServing = !serving && unambiguousHeaderServing(nutrients);
   const hundred = serving?.unit === 'g' ? 'hundred_g' : 'hundred_ml';
-  const direct = new Set(printed.filter((entry) => entry.value !== null && safeBasis(entry.basis, serving) === view)
+  const direct = new Set(printed.filter((entry) => entry.value !== null && safeBasis(entry.basis, serving, allowInferredServing) === view)
     .map(({ id, unit }) => JSON.stringify([id, unitScale(unit ?? '').dimension])));
   return printed.flatMap((entry): DisplayNutrient[] => {
     if (entry.value === null) return [];
-    const basis = safeBasis(entry.basis, serving);
+    const basis = safeBasis(entry.basis, serving, allowInferredServing);
     if (basis === view) return [entry];
     if (!serving || !basis || (basis !== hundred && basis !== 'serving') || (view !== hundred && view !== 'serving')
         || entry.unit === '%' || direct.has(JSON.stringify([entry.id, unitScale(entry.unit).dimension]))) return [];

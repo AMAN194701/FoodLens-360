@@ -1,4 +1,4 @@
-import { nutrientQuestion, nutrientReferences, queryNutrient } from './nutrient-question.ts';
+import { nutrientQuestion, nutrientReferences, questionDigits, queryNutrient } from './nutrient-question.ts';
 import type { CoachTool } from '../../../shared/coach.ts';
 import { ingredientInsights, matchesIngredient } from '../../../shared/ingredient-intelligence.ts';
 import { nutrientKnowledge } from '../../../shared/nutrient-knowledge.ts';
@@ -7,14 +7,11 @@ import { nutritionViews } from '../../../shared/result-view.ts';
 import { buildSummary } from '../../../shared/product-summary.ts';
 import { inferredCategory, rankAlternatives } from '../alternatives/rank.ts';
 import type { Candidate } from '../alternatives/rank.ts';
-import { basketCost, categoryName, proposalChanges } from '../basket/model.ts';
-import type { BasketItem, Basket } from '../basket/store.ts';
 import { assessClaims, outcomes } from '../claims/verify.ts';
 import { compareIngredients, compareMatches, comparisonBases, comparisonPrice, comparisonRows, productIdentity } from '../comparison/compare.ts';
 import type { ComparisonProduct } from '../comparison/store.ts';
-import { aggregate, datesInRange, nutrientContribution, shiftDay, targetInsight, trends } from '../nutrition/analytics.ts';
-import { calendarDate, localDay, profileEntries } from '../nutrition/store.ts';
-import type { Diary } from '../nutrition/store.ts';
+import { calculatePortion } from '../nutrition/portion.ts';
+import type { PortionUnit } from '../nutrition/portion.ts';
 import { allergenReferences, matchProfileAllergens } from '../profiles/allergen-match.ts';
 import type { ManualAmount } from '../profiles/match-score.ts';
 import { explainCriterion, foodLensMatch } from '../profiles/match-score.ts';
@@ -23,22 +20,19 @@ import type { NutritionProfile } from '../profiles/profiles.ts';
 
 type Quote = { photo?: number; evidence: string };
 type Source = { title: string; url: string };
-type Route = '/history' | '/scanner' | '/comparison' | '/basket' | '/nutrition' | '/profile';
+type Route = '/history' | '/scanner' | '/comparison' | '/profile';
 export type EvidenceAnswer = {
   answer: string; facts?: string[]; evidence?: Quote[]; sources?: Source[]; products?: string[];
   route?: Route; limitation?: string;
 };
 export type CoachContext = {
   product?: ComparisonProduct; candidates?: Candidate[]; comparison?: ComparisonProduct[];
-  profile?: NutritionProfile; corrections?: ManualAmount[]; diary?: Diary; day?: string; basket?: Basket;
+  profile?: NutritionProfile; corrections?: ManualAmount[];
   knownProducts?: ComparisonProduct[]; knownProfiles?: Pick<NutritionProfile,'id'|'name'>[];
-  proposal?: { original: Basket; lines: BasketItem[]; status: string; reasons?: string[] };
 };
 
 const format = new Intl.NumberFormat('en', { maximumSignificantDigits: 6 });
 const amount = (value: number) => format.format(value);
-const money = (value: number, currency: string) =>
-  new Intl.NumberFormat('en', { style: 'currency', currency }).format(value / 100);
 const productName = ({ result }: Candidate) => productIdentity(result).name;
 const sourceFor = (product: Candidate): Source[] => product.source
   ? [{ title: 'Open Food Facts catalogue record', url: product.source.url }] : [];
@@ -47,12 +41,29 @@ function chooseRows<T extends { id?: string | null; name: string; originalName?:
   const {specific,reference}=nutrientQuestion(question);
   if (!specific) return rows;
   if (!reference) return [];
+  const allowAddedForGenericSugar = reference.id === 'sugars' && !/\btotal\b/i.test(question);
   return rows.filter((row)=>{
     if (row.id===reference.id) return true;
+    if (allowAddedForGenericSugar && row.id === 'added_sugars') return true;
     const names=[row.name,row.originalName].filter((name):name is string=>!!name);
     return names.some((name)=>normalized(name)===normalized(reference.name)
       || nutrientReferences(name).some(({id})=>id===reference.id));
   });
+}
+
+function requestedPortion(question: string): { quantity: number; unit: PortionUnit; label: string } | undefined {
+  const digits = questionDigits(question);
+  const match = /\b(?:in|per|for|across)\s+(\d+(?:[.,]\d+)?)\s*(grams?|gm|gms|g|ml|m[lℓ]|servings?|portions?|packs?|packages?|pieces?|pcs?)\b/i.exec(digits)
+    ?? /\b(\d+(?:[.,]\d+)?)\s*(grams?|gm|gms|g|ml|m[lℓ]|servings?|portions?|packs?|packages?|pieces?|pcs?)\b/i.exec(digits);
+  if (!match) return;
+  const quantity = Number(match[1]!.replace(',', '.'));
+  if (!(quantity > 0) || !Number.isFinite(quantity)) return;
+  const raw = match[2]!.toLowerCase();
+  if (/^(?:g|gm|gms|grams?)$/.test(raw)) return { quantity, unit: 'g', label: `${amount(quantity)} g` };
+  if (/^(?:ml|m[lℓ])$/.test(raw)) return { quantity, unit: 'mL', label: `${amount(quantity)} mL` };
+  if (/^(?:servings?|portions?)$/.test(raw)) return { quantity, unit: 'serving', label: `${amount(quantity)} ${quantity === 1 ? 'serving' : 'servings'}` };
+  if (/^(?:packs?|packages?)$/.test(raw)) return { quantity, unit: 'package', label: `${amount(quantity)} ${quantity === 1 ? 'pack' : 'packs'}` };
+  if (/^(?:pieces?|pcs?)$/.test(raw)) return { quantity, unit: 'piece', label: `${amount(quantity)} ${quantity === 1 ? 'piece' : 'pieces'}` };
 }
 const range = (min: number, max: number, unit: string, openMin = false, openMax = false) => min === max
   ? `${amount(min)} ${unit}` : max === Infinity ? `${openMin ? '>' : '≥'}${amount(min)} ${unit}`
@@ -72,7 +83,7 @@ function safety(product: ComparisonProduct, profile?: NutritionProfile) {
   ];
 }
 
-export function answerWithEvidence(tool: CoachTool, question: string, context: CoachContext, now = new Date()): EvidenceAnswer {
+export function answerWithEvidence(tool: CoachTool, question: string, context: CoachContext, _now = new Date()): EvidenceAnswer {
   const { product, profile, comparison = [] } = context;
   const goals = profile?.goals ?? [];
   const result = product?.result;
@@ -100,6 +111,31 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
       }
       const lookup = nutrientQuestion(question);
       if (lookup.specific && !lookup.reference) return {...scope,answer:'Which nutrient amount would you like to check? Give one name from the label.'};
+      const portion = requestedPortion(question);
+      if (portion) {
+        const calc = calculatePortion(product, { unit: portion.unit, quantity: portion.quantity });
+        const matched = chooseRows(calc.nutrients, question).slice(0, 10);
+        const warnings = result.readings.filter(({field}) => ['declared_allergens','precautionary_allergens','warnings'].includes(field));
+        if (matched.length) {
+          return {
+            ...scope,
+            answer: `In ${portion.label} of ${productName(product)}: ${matched.slice(0, 3).map((item) => `${item.name} is ${item.operator === '=' ? '' : item.operator}${amount(item.amount)} ${item.unit}`).join(', ')}.`,
+            facts: [
+              ...matched.map((item) => `${item.name} (per ${portion.label}): ${item.operator === '=' ? '' : item.operator}${amount(item.amount)} ${item.unit}`),
+              ...safety(product, profile),
+            ],
+            evidence: [...warnings, ...matched.flatMap((item) => item.sources)],
+            limitation: `${labelSource(product)}. Portion estimate scaled proportionally from the declared label basis.`,
+          };
+        }
+        return {
+          ...scope,
+          answer: calc.reason ?? `Cannot calculate ${lookup.reference?.name ?? 'nutrients'} for ${portion.label} from the available label data.`,
+          facts: safety(product, profile),
+          evidence: warnings,
+          limitation: labelSource(product),
+        };
+      }
       const summary = lookup.specific ? undefined : buildSummary(result, goals);
       const nutrients = chooseRows(result.nutrients.map((row) => ({ ...row, name: row.normalizedName ?? row.originalName })), question)
         .filter(({ value }) => value !== null).slice(0, 10);
@@ -117,12 +153,24 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
       ], evidence: [...warnings, ...nutrients, ...disputes], limitation: labelSource(product) };
     }
     case 'match': {
-      if (!product || !result || !profile) return { answer: 'Choose one product and one nutrition profile to explain its Match Score.', route: '/profile' };
+      if (!product || !result) return { answer: 'Choose one product and one nutrition profile to explain its Match Score.', route: '/profile' };
+      if (!profile) {
+        const summary = buildSummary(result, []);
+        return { ...scope, route: '/profile', answer: `${summary.verdict}. ${summary.overview} Choose a nutrition profile in settings to see a personalized Match Score.`,
+          facts: [...safety(product), ...summary.points.slice(0, 3).map(({text}) => text)],
+          limitation: 'No nutrition profile is attached. Medical suitability and allergy safety require separate assessment.' };
+      }
       const score = foodLensMatch(result, goals, context.corrections);
-      return { ...scope, answer: score.status === 'scored' ? `${score.completeness.percent < 100 ? 'Provisional ' : ''}Match Score: ${score.score}/100.` : score.reason,
+      const sortedCriteria = /\blow\b|\bwhy\b|\breason\b/i.test(question)
+        ? [...score.criteria].sort((a, b) => Number(a.impact === 'lowers' || a.impact === 'unavailable') - Number(b.impact === 'lowers' || b.impact === 'unavailable') || (a.impact === 'lowers' ? -1 : 1))
+        : score.criteria;
+      const limiting = score.criteria.filter(({impact}) => impact === 'lowers').map((criterion) => criterion.label.toLowerCase());
+      return { ...scope, answer: score.status === 'scored'
+        ? `${score.completeness.percent < 100 ? 'Provisional ' : ''}Match Score: ${score.score}/100.${limiting.length ? ` Main limiting factors: ${limiting.join(', ')}.` : ''}`
+        : score.reason,
         facts: [...safety(product, profile), `Goals: ${goals.map((goal) => goalLabels[goal]).join(', ') || 'Balanced nutrition'}.`,
           `${score.completeness.count} of ${score.completeness.total} criteria available · ${score.completeness.percent}% weighted coverage.`,
-          ...score.criteria.map((criterion) => `${criterion.label}: ${criterion.impact === 'unavailable' ? '' : range(...criterion.amountRange,criterion.unit,criterion.openLow,criterion.openHigh) + (criterion.confirmed ? ' (your correction). ' : '. ')}${explainCriterion(criterion, score.basis, goals)}`),
+          ...sortedCriteria.map((criterion) => `${criterion.label}: ${criterion.impact === 'unavailable' ? '' : range(...criterion.amountRange,criterion.unit,criterion.openLow,criterion.openHigh) + (criterion.confirmed ? ' (your correction). ' : '. ')}${explainCriterion(criterion, score.basis, goals)}`),
           ...score.unassessedGoals.map((goal) => `Unassessed goal: ${goalLabels[goal]}.`)],
         evidence: score.criteria.flatMap(({sources}) => sources),
         limitation: `${nutritionViews[score.basis]}. This score measures preference fit. Medical suitability and allergy safety require separate assessment.` };
@@ -133,7 +181,8 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
       const declared = ingredientInsights(result?.readings ?? []);
       const selected = declared.filter((item) => matchesIngredient(item,lookup)
         || normalized(question).includes(normalized(item.info?.name ?? item.printed)));
-      const entries = selected.length ? selected : declared.length && /which|concern|listed|ingredients in/i.test(question) && !code
+      const isGeneralOrFollowup = /which|concern|listed|ingredients in|should i limit|this ingredient|limit/i.test(question);
+      const entries = selected.length ? selected : declared.length && isGeneralOrFollowup && !code
         ? [...declared].sort((a,b) => Number(!!b.info?.highlight)-Number(!!a.info?.highlight))
         : ingredientInsights([{ field: code ? 'additives' : 'ingredients', value: lookup, photo: 1, evidence: '', unit: '', basis: '' }]).filter(({info}) => info);
       if (!entries.length) return { answer: 'The reviewed ingredient library could not identify that term. Try the printed name or INS/E code.' };
@@ -180,13 +229,13 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
         : !rows.length ? 'No comparable reading for that nutrient and measurement basis is available.'
         : matches?.preferred ? `${matches.preferred.name} has the better-supported Match Score on this basis.` : `Comparison on a shared basis. ${matches?.reason ?? ''}`,
         facts: [...rows.flatMap(({name,cells}) => {
-          if (!matches?.categoriesMatch || !/\b(?:less|lower|more|higher)\b/i.test(question)
+          if (!/\b(?:less|lower|more|higher|lowest|highest)\b/i.test(question)
             || !cells.every((cell) => cell?.operator === '=')) return [];
           const ordered = cells.map((cell,index) => ({ amount: cell!.amount, product: comparison[index]! }))
             .sort((a,b)=>a.amount-b.amount);
-          if (/\b(?:more|higher)\b/i.test(question)) ordered.reverse();
+          if (/\b(?:more|higher|highest)\b/i.test(question)) ordered.reverse();
           return ordered[0]!.amount===ordered[1]!.amount ? [] :
-            [`${productName(ordered[0]!.product)} lists the ${/\b(?:more|higher)\b/i.test(question)?'highest':'lowest'} ${name.toLowerCase()} amount on this basis.`];
+            [`${productName(ordered[0]!.product)} lists the ${/\b(?:more|higher|highest)\b/i.test(question)?'highest':'lowest'} ${name.toLowerCase()} amount on this basis${matches?.categoriesMatch ? '' : ' (product categories differ)'}.`];
         }), ...comparison.flatMap((item,index) => {
           const price = comparisonPrice(item);
           const formatPrice = (entry: NonNullable<typeof price.printed>) => `${amount(entry.amount)} ${entry.currency}${entry.per100 === undefined ? '' : ` · ${amount(entry.per100)} ${entry.currency} per 100 ${entry.unit}`}`;
@@ -216,88 +265,6 @@ export function answerWithEvidence(tool: CoachTool, question: string, context: C
             Object.entries(ranked.rejected).slice(0,4).map(([reason,count]) => `${count} excluded: ${reason}.`)),
         products: items.map(({product}) => productName(product)), sources: items.flatMap(({product}) => sourceFor(product)), route: '/scanner',
         limitation: 'Results use existing evidence. Catalogue entries do not establish local availability.' };
-    }
-    case 'basket': {
-      const basket = context.basket;
-      if (!basket?.items.length) return { answer: 'Attach a nonempty grocery basket to review its spending.', route: '/basket' };
-      const cost = basketCost(basket.items, basket.currency);
-      const price = (value: number) => money(value,basket.currency);
-      const budget = basket.budget === undefined ? 'No budget is set.' : !cost.complete ? 'Unknown prices prevent a budget check.'
-        : cost.subtotal > basket.budget ? `${price(cost.subtotal-basket.budget)} over budget.` : `${price(basket.budget-cost.subtotal)} of the budget remains.`;
-      return { answer: `${cost.complete ? 'Basket total' : 'Known subtotal'}: ${price(cost.subtotal)}. ${budget}`,
-        facts: [`${cost.packages} packages · ${cost.missing} items without a usable price.`,
-          ...Object.entries(cost.categories).sort((a,b) => b[1]-a[1]).slice(0,6).map(([key,minor]) => `${categoryName(key)}: ${price(minor)} known spending.`)],
-        route: '/basket', limitation: 'Basket amounts describe purchases. Prices can be entered by the shopper or read from printed MRP.' };
-    }
-    case 'optimization': {
-      const saved = context.proposal;
-      if (!saved || context.basket !== saved.original) return { answer: 'There is no current proposal attached. Run Optimize Basket, then open its proposal in the coach.', route: '/basket' };
-      const before = basketCost(saved.original.items,saved.original.currency);
-      const after = basketCost(saved.lines,saved.original.currency);
-      const formatCost = (value:number) => money(value,saved.original.currency);
-      const difference = before.subtotal-after.subtotal;
-      return { answer: before.complete && after.complete
-        ? `Original: ${formatCost(before.subtotal)}. Proposal: ${formatCost(after.subtotal)}. ${formatCost(Math.abs(difference))} ${difference>=0?'less':'more'}.`
-        : 'Unknown prices prevent a reliable savings estimate.', facts: [
-        ...saved.lines.flatMap((line,index) => {
-          const old = saved.original.items[index];
-          return old && old.product.id !== line.product.id ? [`${productName(old.product)} → ${productName(line.product)} · ${line.quantity} packages.`] : [];
-        }),
-        ...(saved.reasons ?? []),
-        ...proposalChanges(saved.original.items,saved.lines).slice(0,6).map((item) => `${item.name}: ${amount(item.original)} → ${amount(item.proposed)} ${item.unit}.`),
-      ], route: '/basket', limitation: `Solver status: ${saved.status}. Review changes and approve them in the basket.` };
-    }
-    case 'diary': case 'trends': case 'contributors': case 'targets': {
-      const diary = context.diary;
-      if (!profile || !diary) return { answer: 'Choose a household profile and attach its diary before asking about intake or targets.', route: '/nutrition' };
-      const specified = question.match(/\b\d{4}-\d{2}-\d{2}\b/g);
-      if ((specified && (specified.length > 1 || !calendarDate(specified[0]))) || /last (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\bago\b/i.test(question)) {
-        return { answer: 'Choose an exact date in the coach, or ask for today, yesterday, the last seven days or the last 30 days.', route: '/nutrition' };
-      }
-      const today = localDay(now);
-      const day = specified?.[0] ?? (/yesterday/i.test(question) ? shiftDay(today,-1) : /today/i.test(question) ? today : context.day ?? today);
-      const targets = diary.targets[profile.id] ?? [];
-      if (tool === 'targets') {
-        const selected = chooseRows(targets.map((target) => ({...target,name:target.id.replaceAll('_',' ')})),question);
-        return { answer: selected.length ? 'Here are the selected profile’s daily settings.' : 'No matching daily target is configured.',
-          facts: selected.slice(0,8).map((target) => `${target.name}: ${target.kind === 'min' ? 'minimum ' + target.low : target.kind === 'max' ? 'maximum ' + target.high : target.low + '–' + target.high} ${target.unit}`), route: '/nutrition' };
-      }
-      const count = /month|30 days/i.test(question) ? 30 : 7;
-      const dates = tool === 'trends' ? datesInRange(shiftDay(day,1-count),day) : [day];
-      const expected = new Set(dates);
-      const entries = profileEntries(diary,profile.id).filter((entry) => expected.has(entry.day));
-      if (!entries.length) return { answer: 'There are no food entries for the selected profile in this period. Intake is unknown.', route: '/nutrition' };
-      const logged = new Set(entries.map(({day}) => day)).size;
-      const aggregateRows = aggregate(diary,entries).nutrients;
-      const lookup=nutrientQuestion(question);
-      if (lookup.specific && !lookup.reference) return {answer:'Which nutrient amount would you like to check? Give one nutrient name.',route:'/nutrition'};
-      const rows = chooseRows(aggregateRows,question).slice(0,8);
-      const missingAsked = /missing|unavailable|incomplete/i.test(question);
-      const facts = rows.flatMap((row) => {
-        const target = targets.find((item) => item.id === row.id && item.unit === row.unit);
-        const total = `${row.name}: ${range(row.minimum,row.maximum,row.unit,row.openMin,row.openMax)} · ${row.covered} of ${row.total} entries.`;
-        if (missingAsked) return row.covered < row.total
-          ? [`${row.name}: no usable reading in ${row.total-row.covered} of ${row.total} entries.`] : [];
-        if (tool === 'contributors') return [total,...nutrientContribution(row).slice(0,3).map(({entry,value,percent}) =>
-          `${diary.snapshots[entry.snapshot] ? productName(diary.snapshots[entry.snapshot]!) : 'Logged product'} · ${value.operator === '=' ? '' : value.operator}${amount(value.amount)} ${value.unit}${percent === undefined ? '' : ` (${amount(percent)}% of the recorded total)`} · ${entry.portion.quantity} ${entry.portion.unit}.`)];
-        return [total,...(target && tool === 'diary' ? [`${row.name}: ${targetInsight(row,target)}.`] : [])];
-      });
-      if (missingAsked) {
-        for (const target of targets.filter((target) => !aggregateRows.some(({id,unit})=>id===target.id && unit===target.unit)).slice(0,6)) {
-          facts.push(`${target.id.replaceAll('_',' ')}: no comparable reading for this target.`);
-        }
-        if (!facts.length) facts.push('No gaps were found among the displayed nutrients. Other nutrients may be missing from every entry.');
-      }
-      if (tool === 'trends' && rows[0] && !missingAsked) {
-        const metric = rows[0];
-        for (const item of trends(diary,entries,dates).filter(({count}) => count).slice(-7)) {
-          const row = item.nutrients.find(({id,unit})=>id===metric.id && unit===metric.unit);
-          facts.push(`${item.day}: ${row ? range(row.minimum,row.maximum,row.unit,row.openMin,row.openMax) : 'amount missing'}.`);
-        }
-      }
-      return { answer: `${rows.length ? 'Recorded nutrition' : `${lookup.reference?.name ?? 'The requested nutrient'} was unavailable`} · ${logged} of ${dates.length} days logged.`,
-        facts, route: '/nutrition', evidence: rows.flatMap(({contributions}) => contributions.slice(0,2).flatMap(({value})=>value.sources)),
-        limitation: 'Totals include supported contributions from logged foods. Missing label readings and unlogged meals or days are unknown.' };
     }
   }
 }

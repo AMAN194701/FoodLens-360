@@ -1,6 +1,5 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {datesInRange,trends,targetInsight} from '../src/features/nutrition/analytics.ts';
 import {coachTurn} from '../src/features/coach/orchestration.ts';
 import {answerWithEvidence} from '../src/features/coach/evidence.ts';
 import {fixtureContext,fixtureDate} from './coach-fixtures.mjs';
@@ -38,23 +37,4 @@ test('AUD-05 follow-ups replace the prior nutrient while keeping the local conte
     assert.match(turn.result.answer,/caffeine.*unavailable/i);
     assert.doesNotMatch(turn.result.facts?.join()??'',/Protein:/i);
   }
-});
-
-test('AUD-06 rejects oversize ranges and preserves inclusive leap and calendar dates',()=>{
-  assert.deepEqual(datesInRange('2023-01-01','2025-01-01'),[]);
-  assert.equal(datesInRange('2024-01-01','2024-12-31').length,366);
-  assert.deepEqual(datesInRange('2024-02-28','2024-03-01'),['2024-02-28','2024-02-29','2024-03-01']);
-  const {diary}=fixtureContext();
-  const entries=[{...diary.entries[0],day:'2024-03-10',time:'23:59',zone:'America/Los_Angeles'}];
-  const series=trends(diary,entries,datesInRange('2024-03-09','2024-03-11'));
-  assert.deepEqual(series.map(({count})=>count),[0,1,0]);
-  assert.deepEqual(series[2].nutrients,[]);
-});
-
-test('AUD-07 an exclusive upper bound equal to the minimum is below the target',()=>{
-  const target={kind:'min',low:5,id:'fibre',unit:'g'};
-  const row={minimum:0,maximum:5,covered:1,total:1};
-  assert.equal(targetInsight({...row,openMax:true},target),'recorded amount below target');
-  assert.equal(targetInsight({...row,openMax:false},target),'recorded range overlaps a threshold');
-  assert.equal(targetInsight({...row,openMax:true,total:2},target),'incomplete record');
 });
