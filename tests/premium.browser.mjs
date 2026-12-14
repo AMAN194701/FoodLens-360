@@ -145,6 +145,10 @@ try {
   assert.match(await safety.innerText(),/Milk/);
   assert.equal(await safety.evaluate((element)=>getComputedStyle(element).backgroundColor),'rgb(57, 45, 18)');
   const nutrition = page.getByRole('region',{name:'Nutrition',exact:true});
+  for (const sectionName of [/Nutrition details/, /Ingredient Intelligence/, /Marketing Claim Verification/]) {
+    assert.equal(await page.getByRole('button',{name:sectionName}).getAttribute('aria-expanded'),'false', String(sectionName));
+  }
+  await page.getByRole('button',{name:/Nutrition details/}).click();
   const ingredients = page.getByRole('region',{name:'Ingredient Intelligence',exact:true});
   const panels = nutrition.locator('.detail-panels');
   const measure = async () => [await panels.evaluate((element)=>element.offsetHeight), await ingredients.evaluate((element)=>element.offsetTop)];
@@ -172,6 +176,7 @@ try {
   await nutrition.getByText('Example chocolate candy',{exact:true}).waitFor();
   assert.equal(await details.evaluate((element)=>element.scrollTop),0);
   assert.deepEqual(await measure(),before);
+  await ingredients.getByRole('button',{name:/Ingredient Intelligence/}).click();
   await ingredients.getByRole('button',{name:'Show all ingredients'}).click();
   const ingredientPanel = ingredients.locator('.detail-panels');
   const ingredientHeight = await ingredientPanel.evaluate((element)=>element.offsetHeight);

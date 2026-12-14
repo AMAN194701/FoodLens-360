@@ -39,13 +39,13 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
   const [profilePickerOpen, setProfilePickerOpen] = useState(false);
   const [resultReady, setResultReady] = useState(false);
   const [inputExpanded, setInputExpanded] = useState(true);
-  const collapsedStripRef = useRef<HTMLDivElement>(null);
   const collapsed = scannerPage && resultReady && !inputExpanded;
   useEffect(() => {
     if (resultReady) setInputExpanded(false);
   }, [resultReady]);
   useEffect(() => {
-    if (collapsed) collapsedStripRef.current?.scrollIntoView({ block: 'start' });
+    // Bring the result area into view without pushing the page heading under the header.
+    if (collapsed) document.querySelector('.scanner-page-wrap .page-header')?.scrollIntoView({ block: 'start' });
   }, [collapsed]);
   const [draft,setDraft]=useState<ScanDraft>();
   const [draftRevision,setDraftRevision]=useState(0);
@@ -350,7 +350,7 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
       )}
       {scannerPage ? <>
         {collapsed && (
-          <div className="scanner-collapsed-strip" ref={collapsedStripRef}>
+          <div className="scanner-collapsed-strip">
             <div className="scanner-collapsed-thumbs" aria-hidden="true">
               {photos.length > 0
                 ? photos.map(({ id, file }) => <PhotoPreview key={`${id}:${file.name}:${file.lastModified}`} file={file} />)

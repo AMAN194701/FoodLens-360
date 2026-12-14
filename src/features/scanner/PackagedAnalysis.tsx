@@ -180,7 +180,7 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
         </details>
       )}
       {effectiveResult?.status === 'success' && scanAction?.(effectiveResult, files, files.length || draft?.photoCount || 1)}
-      {effectiveResult && <AnalysisResult result={effectiveResult} photoCount={files.length || draft?.photoCount || 1} imageUrl={scannerPage ? (productImageUrl || undefined) : undefined}
+      {effectiveResult && <AnalysisResult result={effectiveResult} photoCount={files.length || draft?.photoCount || 1} imageUrl={scannerPage ? (productImageUrl || undefined) : undefined} includeClaims={scannerPage} files={files}
         onConfirm={async (merged) => {
           // For drafts, the merged record is only adopted after IndexedDB commits,
           // so reopening the draft can never resurrect the separate-photo result.
@@ -191,7 +191,7 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
           }
           setResult(merged);
         }} />}
-      {effectiveResult?.status === 'success' && <ClaimVerification scan={effectiveResult} files={files} />}
+      {!scannerPage && effectiveResult?.status === 'success' && <ClaimVerification scan={effectiveResult} files={files} />}
       {effectiveResult?.status === 'success' && afterResult?.(effectiveResult, files, files.length || draft?.photoCount || 1)}
       {scannerPage && effectiveResult?.status === 'success' && resultActions && (
         <div className="scanner-action-bar" role="group" aria-label={t('Save, compare and ask')}>

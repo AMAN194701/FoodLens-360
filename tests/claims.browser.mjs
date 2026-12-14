@@ -29,6 +29,8 @@ try {
   await page.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
   await page.getByRole('button',{name:'Check this food'}).click();
   const claims=page.getByRole('region',{name:'Marketing Claim Verification'});
+  assert.equal(await claims.getByText('Needs attention').count(),0);
+  await claims.getByRole('button',{name:/Marketing Claim Verification/}).click();
   await claims.getByText('Supported by available evidence').waitFor();
   const warning=page.getByRole('complementary',{name:'Important label safety information'});
   assert.match(await warning.innerText(),/seal is broken/);
@@ -55,7 +57,14 @@ try {
   await compared.getByText('Supported by available evidence').waitFor();
   await compared.getByText('Potential discrepancy',{exact:true}).waitFor();
   assert.ok(await page.getByRole('main').evaluate(el=>el.scrollWidth<=el.clientWidth));
-  assert.equal(requests,2);
+  await page.goto(base+'/scanner');
+  await page.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
+  await page.getByRole('button',{name:'Check this food'}).click();
+  const claimsAgain=page.getByRole('region',{name:'Marketing Claim Verification'});
+  await claimsAgain.getByText('Needs attention').waitFor();
+  await claimsAgain.getByRole('button',{name:/Marketing Claim Verification/}).click();
+  await claimsAgain.getByText('Potential discrepancy',{exact:true}).waitFor();
+  assert.equal(requests,3);
   console.log('Chrome passed desktop claim evidence, mobile dark layout, warning preservation, and mixed assessments in comparison.');
 } finally {
   await browser?.close();

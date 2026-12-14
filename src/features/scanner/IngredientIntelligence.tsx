@@ -4,6 +4,7 @@ import { Leaf, Search } from 'lucide-react';
 import type { Reading } from '../../../shared/packaged-food';
 import { ingredientInsights, matchesIngredient } from '../../../shared/ingredient-intelligence';
 import { DetailPanels } from '../../components/DetailPanels';
+import { ResultCollapsible } from './ResultCollapsible';
 
 const additiveCategory = /additiv|colou?r|preservative|antioxidant|emulsifier|stabil|thickener|gelling|acidity|raising|humectant|sweetener|flavours?|flavors?|sequestrant|firming|glazing|leavening|bulking/i;
 
@@ -19,9 +20,11 @@ export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
   const isAdditive = (entry: (typeof ingredients)[number]) => !!entry.code || additiveCategory.test(entry.info?.category ?? '');
   const mains = ingredients.filter((entry) => !isAdditive(entry));
   const additives = ingredients.filter(isAdditive);
+  const summary = ingredients.length
+    ? `${mains.length === 1 ? uiText('{count} main ingredient', { count: mains.length }) : uiText('{count} main ingredients', { count: mains.length })} · ${additives.length === 1 ? uiText('{count} additive', { count: additives.length }) : uiText('{count} additives', { count: additives.length })}`
+    : uiText('No readable ingredients');
   return (
-    <section className="analysis-group" aria-label={uiText("Ingredient Intelligence")}>
-      <div className="flex items-center gap-2"><Leaf size={18} aria-hidden="true" /><h3 className="font-semibold">{uiText("Ingredient Intelligence")}</h3></div>
+    <ResultCollapsible title="Ingredient Intelligence" summary={summary}>
       {!ingredients.length ? <p className="muted mt-1">No readable ingredients or additives. Add a clear photo of the ingredient list.</p> : (
         <>
           <p className="muted mt-1">See what each ingredient does and what the label can tell you about it.</p>
@@ -65,7 +68,7 @@ export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
           </>}
         </>
       )}
-    </section>
+    </ResultCollapsible>
   );
 }
 

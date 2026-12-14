@@ -14,6 +14,8 @@ import { IngredientIntelligence } from './IngredientIntelligence';
 import { ProductSummary } from './ProductSummary';
 import { ResultSafety } from './ResultSafety';
 import { NutritionAtGlance } from './NutritionAtGlance';
+import { ClaimVerification } from '../claims/ClaimVerification';
+import { ResultCollapsible } from './ResultCollapsible';
 import type { SuccessfulScan } from '../comparison/store';
 import { ProfileLabelCheck } from '../profiles/ProfileLabelCheck';
 import { matchAllLabelAllergens } from '../profiles/allergen-match';
@@ -49,7 +51,7 @@ const nextStep = {
   unreadable: 'No label values could be read. Retake a clear photo of the front, nutrition panel, or ingredients.',
 };
 
-export function AnalysisResult({ result, photoCount, onConfirm, imageUrl }: { result: Analysis; photoCount: number; onConfirm?: (merged: Extract<Analysis, { status: 'success' }>) => void | Promise<void>; imageUrl?: string }) {
+export function AnalysisResult({ result, photoCount, onConfirm, imageUrl, includeClaims = false, files }: { result: Analysis; photoCount: number; onConfirm?: (merged: Extract<Analysis, { status: 'success' }>) => void | Promise<void>; imageUrl?: string; includeClaims?: boolean; files?: File[] }) {
   const {t:uiText}=useLanguage();
   // Fallback only: when the parent does not adopt the merged result (e.g. saved history),
   // show the unified analysis locally, keyed to the exact uncertain result that was confirmed.
@@ -85,7 +87,7 @@ export function AnalysisResult({ result, photoCount, onConfirm, imageUrl }: { re
           <p className="muted mt-2">Read from your package photos.</p>
           {shown.userConfirmed && <p className="muted mt-1" role="status">{uiText("You confirmed these photos show the same package. Details from every photo are combined into one analysis below; open a reading to see its source photo.")}</p>}
           {photoCount > 1 && !shown.userConfirmed && <p className="muted mt-1">Details from matching photos are shown together. Open a reading to see its source.</p>}
-          <ResultSections result={shown} scan={shown} order={shown.summaryOrder} limited={shown.issues.length > 0} imageUrl={imageUrl} />
+          <ResultSections result={shown} scan={shown} order={shown.summaryOrder} limited={shown.issues.length > 0} imageUrl={imageUrl} includeClaims={includeClaims} files={files} />
         </>
       ) : (
         <>
@@ -109,7 +111,7 @@ export function AnalysisResult({ result, photoCount, onConfirm, imageUrl }: { re
   );
 }
 
-function ResultSections({ result, order, limited, scan, imageUrl }: { result: LabelResult; order?: string[]; limited: boolean; scan?: SuccessfulScan; imageUrl?: string }) {
+function ResultSections({ result, order, limited, scan, imageUrl, includeClaims = false, files }: { result: LabelResult; order?: string[]; limited: boolean; scan?: SuccessfulScan; imageUrl?: string; includeClaims?: boolean; files?: File[] }) {
   const {t:uiText}=useLanguage();
   const [selectedView, setView] = useState<NutritionView>('printed');
   const [selectedCategory, setCategory] = useState<string>();
@@ -144,7 +146,7 @@ function ResultSections({ result, order, limited, scan, imageUrl }: { result: La
       <ResultSafety result={result} limited={limited} />
       <NutritionAtGlance result={result} />
       <section className="analysis-group" aria-label={uiText("Nutrition")}>
-        <h3 className="font-semibold">{uiText("Nutrition details")}</h3>
+        <ResultCollapsible title="Nutrition details" summary={uiText('Energy, macronutrients, minerals and more')}>
         {!result.nutrients.some(({ value }) => value !== null) && !result.nutrientConflicts.length && (
           <p className="muted mt-2">We couldn’t read the nutrition amounts. Try a clear, close-up photo of the whole nutrition label, including the headings.</p>
         )}
@@ -204,8 +206,10 @@ function ResultSections({ result, order, limited, scan, imageUrl }: { result: La
           {facts && <FactsDetails fields={facts.fields} result={result} />}
         </section>
         </DetailPanels>}
+        </ResultCollapsible>
       </section>
       <IngredientIntelligence readings={result.readings} />
+      {includeClaims && scan && <ClaimVerification scan={scan} files={files ?? []} />}
     </>
   );
 }

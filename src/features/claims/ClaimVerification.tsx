@@ -1,6 +1,5 @@
 import { useLanguage } from '../i18n/LanguageProvider';
-import { useEffect, useId, useState } from 'react';
-import { ClipboardCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Panel } from '../../components/ui';
 import { useComparison } from '../comparison/ComparisonProvider';
 import { productIdentity } from '../comparison/compare';
@@ -8,20 +7,25 @@ import type { ComparisonProduct, SuccessfulScan } from '../comparison/store';
 import { ruleVersion } from './rules';
 import { assessClaims, categoryNames, outcomes } from './verify';
 import type { Assessment } from './verify';
+import { ResultCollapsible } from '../scanner/ResultCollapsible';
 
 export function ClaimVerification({ scan, files }: { scan: SuccessfulScan; files: File[] }) {
   const {t:uiText}=useLanguage();
   const { products } = useComparison();
-  const id = useId();
   const claims = assessClaims(scan, products);
   const verifiable = claims.filter(({ claim }) => claim.category !== 'promotional' && claim.category !== 'disclaimer');
   const promotional = claims.filter(({ claim }) => claim.category === 'promotional');
   const disclaimers = claims.filter(({ claim }) => claim.category === 'disclaimer');
   const supported = verifiable.filter(({status})=>status==='supported').length;
   const discrepancies = verifiable.filter(({status})=>status==='discrepancy').length;
-  return <Panel className="comparison-panel claim-verification">
-    <section aria-labelledby={id}>
-      <h2 className="claim-heading" id={id}><ClipboardCheck size={20} aria-hidden="true" /> {uiText("Marketing Claim Verification")}</h2>
+  const summary = claims.length
+    ? (claims.length === 1 ? uiText('{count} notice on the pack', { count: claims.length }) : uiText('{count} notices on the pack', { count: claims.length }))
+    : (scan.issues.length > 0 ? uiText('Some parts of the pack could not be read') : uiText('No claims found in the readable text'));
+  return <ResultCollapsible
+    title="Marketing Claim Verification"
+    summary={summary}
+    badge={discrepancies > 0 ? <span className="claim-status" data-status="discrepancy">{uiText('Needs attention')}</span> : undefined}
+  >
       <p className="muted mt-1">See what the package evidence supports under the Indian rules FoodLens has reviewed. These assessments are independent of FSSAI.</p>
       {!claims.length ? <p className="muted mt-3">{scan.issues.length > 0
         ? 'Some parts of the package couldn’t be read clearly, so claims may be present but weren’t readable in these photos.'
@@ -46,8 +50,7 @@ export function ClaimVerification({ scan, files }: { scan: SuccessfulScan; files
           <div className="claim-cards mt-2">{disclaimers.map((claim)=><ClaimCard key={claim.claim.wording} assessment={claim} files={files} />)}</div>
         </details>}
       </>}
-    </section>
-  </Panel>;
+  </ResultCollapsible>;
 }
 
 export function ClaimComparison({ products }: { products: ComparisonProduct[] }) {
