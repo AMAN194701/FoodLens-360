@@ -7,8 +7,8 @@ import {deleteDraft,draftsFor,draftState,saveDraft,validateDraftPhotos,watchDraf
 import type {ScanDraft} from './drafts';
 
 const statuses = {offline:'Waiting for internet access',pending:'Ready for manual analysis',waiting:'Retry later',running:'Analysis in progress'};
-export function PendingScans({owner,files,opened,onOpen,refresh}:{owner:string;files:File[];opened?:ScanDraft;
-  onOpen:(draft?:ScanDraft)=>void;refresh:number}) {
+export function PendingScans({owner,files,opened,onOpen,refresh,compactSave=false}:{owner:string;files:File[];opened?:ScanDraft;
+  onOpen:(draft?:ScanDraft)=>void;refresh:number;compactSave?:boolean}) {
   const {t,format}=useLanguage();
   const online=useConnectivity();
   const [drafts,setDrafts]=useState<ScanDraft[]>([]);
@@ -56,16 +56,22 @@ export function PendingScans({owner,files,opened,onOpen,refresh}:{owner:string;f
     } catch {setMessage('Pending draft storage is unavailable or full. Keep your current photos open and try freeing storage.');}
     finally {setBusy(false);}
   }
-  return <section className="border-t pt-4 mt-5" aria-label={t('Pending scans')}>
-    <h3 className="font-semibold">{t('Pending scans')}</h3>
+  const statusText = message || (failed ? 'Pending draft storage is unavailable or full. Keep your current photos open and try freeing storage.' : '');
+  if (compactSave) return <div className="scanner-save-later">
+    <button className="button secondary" type="button" disabled={busy||!validateDraftPhotos(files)||!!opened?.result}
+      onClick={()=>void save()}>{t(opened?'Update draft':'Save for later')}</button>
+    {!!statusText && <p role="status" className="muted mt-2 scanner-pending-status">{t(statusText)}</p>}
+  </div>;
+  return <><details className="scanner-pending-details">
+    <summary className="scanner-pending-summary">{t('Saved drafts & storage')}{drafts.length ? ` (${format.number(drafts.length)})` : ''}</summary>
+    <div className="scanner-pending-body">
     <p className="muted mt-1">{t('Save photos on this device only when you choose Save draft. They are sent only when you choose Analyze Product.')}</p>
     <div className="flex flex-wrap items-center gap-2 mt-2">
       <button className="button secondary" type="button" disabled={busy||!validateDraftPhotos(files)||!!opened?.result}
         onClick={()=>void save()}>{t(opened?'Update draft':'Save draft')}</button>
       {opened && <button className="button secondary" type="button" disabled={busy} onClick={()=>onOpen()}>{t('Close draft')}</button>}
     </div>
-    <p role="status" className="muted mt-2">{t(message || (failed?'Pending draft storage is unavailable or full. Keep your current photos open and try freeing storage.':
-      drafts.length?'':'No saved drafts.'))}</p>
+    {!statusText && !drafts.length && <p role="status" className="muted mt-2">{t('No saved drafts.')}</p>}
     <details className="mt-3" onToggle={(event)=>{
       if (event.currentTarget.open) void catalogueSize().then(setCatalogue).catch(()=>setCatalogue(undefined));
     }}>
@@ -89,5 +95,8 @@ export function PendingScans({owner,files,opened,onOpen,refresh}:{owner:string;f
         </div>}
       </div>
     </li>)}</ul>}
-  </section>;
+    </div>
+  </details>
+  {!!statusText && <p role="status" className="muted mt-2 scanner-pending-status">{t(statusText)}</p>}
+  </>;
 }

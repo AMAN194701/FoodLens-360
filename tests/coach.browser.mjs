@@ -40,8 +40,8 @@ try {
 
   // 1. Scan a packaged product and attach it to the Planner via "Ask the Nutrition Coach"
   await desktop.goto(base + '/scanner');
-  await desktop.getByLabel('Choose images').setInputFiles('public/packaged-groceries.webp');
-  await desktop.getByRole('button', { name: 'Analyze Product' }).click();
+  await desktop.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
+  await desktop.getByRole('button', { name: 'Check this food' }).click();
   await desktop.getByRole('button', { name: 'Ask the Nutrition Coach' }).click();
 
   await desktop.getByRole('heading', { name: 'FoodLens AI Coach' }).waitFor();

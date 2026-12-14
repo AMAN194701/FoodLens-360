@@ -25,8 +25,8 @@ try {
   await page.getByText(/Cloud accounts are unavailable/).waitFor();
   await page.getByRole('link',{name:'Continue as Guest'}).click();
   await page.getByRole('link',{name:'Food Scanner',exact:true}).click();
-  await page.getByLabel('Choose images').setInputFiles('public/packaged-groceries.webp');
-  await page.getByRole('button',{name:'Analyze Product'}).click();
+  await page.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
+  await page.getByRole('button',{name:'Check this food'}).click();
   await page.getByRole('button',{name:'Save to scan history'}).click();
   await page.getByText('Saved to history on this device.').waitFor();
   await page.getByRole('link',{name:'Scan History',exact:true}).click();

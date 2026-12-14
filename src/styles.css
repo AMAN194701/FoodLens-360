@@ -106,6 +106,101 @@ h4 { font-weight: 600; line-height: 1.35; color: var(--ink); }
 .button:disabled { cursor: default; opacity: .6; }
 .privacy-note { display: flex; align-items: center; gap: 9px; margin-top: 16px; color: var(--green); font-size: .85rem; }
 .privacy-note svg { flex: none; }
+/* Food Scanner page capture panel (scannerPage only) */
+.capture-panel--scanner { padding: clamp(16px, 2.6vw, 24px); }
+.scanner-profile-strip { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); margin-bottom: 14px; }
+.scanner-profile-strip-text { flex: 1; min-width: 0; font-weight: 600; font-size: .92rem; }
+.scanner-profile-change { flex: none; min-height: 44px; }
+.scanner-profile-picker { margin-bottom: 14px; }
+.capture-panel--scanner .scanner-stage { min-height: 0; margin-block: 0 14px; padding: 22px 16px; }
+.scanner-stage-content { display: grid; justify-items: center; }
+.scanner-stage-icon { display: grid; place-items: center; width: 58px; height: 58px; margin-bottom: 10px; border-radius: 16px; background: var(--mint); color: var(--dark-green); }
+.scanner-stage-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 14px; }
+.capture-panel--scanner .photo-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 152px), 1fr)); gap: 10px; margin-top: 8px; }
+.capture-panel--scanner .scanner-photo-tile { display: grid; gap: 6px; padding: 8px; }
+.capture-panel--scanner .scanner-photo-tile img { width: 120px; height: 120px; margin-inline: auto; object-fit: contain; }
+.scanner-photo-tile-name { margin: 0; text-align: center; font-size: .85rem; }
+.scanner-photo-tile-actions { display: flex; gap: 4px; }
+.scanner-photo-action { flex: 1 1 0; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.scanner-drop-area.is-dragging { outline: 3px dashed var(--green); outline-offset: -6px; border-radius: 16px; }
+.scanner-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-bottom: 10px; padding: 10px 12px; border: 1px dashed #aac5ae; border-radius: 12px; background: var(--paper); }
+.scanner-add-row p { flex: 1 1 180px; margin: 0; font-size: .9rem; font-weight: 600; color: var(--dark-green); }
+.scanner-add-row .button { min-height: 40px; }
+@media (max-width: 480px) {
+  .capture-panel--scanner .scanner-stage { padding: 14px 12px; margin-bottom: 10px; }
+  .scanner-stage-icon { width: 42px; height: 42px; margin-bottom: 6px; }
+  .capture-panel--scanner .scanner-stage-actions { margin-top: 10px; }
+  .scanner-add-row .button { flex: 1 1 132px; justify-content: center; }
+}
+.capture-panel--scanner .button[aria-disabled="true"] { opacity: .6; cursor: default; }
+.capture-panel--scanner .scanner-check-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.capture-panel--scanner .scanner-check-button { flex: 1 1 100%; width: 100%; min-height: 48px; justify-content: center; font-size: 1rem; }
+.capture-panel--scanner .scanner-privacy-note { margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.capture-panel--scanner .scanner-privacy-note svg { color: var(--green); }
+.scanner-privacy-details { margin-top: 6px; font-size: .85rem; }
+.scanner-privacy-details > summary, .scanner-pending-summary { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; color: var(--green); font-weight: 600; list-style: none; }
+.scanner-privacy-details > summary::-webkit-details-marker, .scanner-pending-summary::-webkit-details-marker { display: none; }
+.scanner-privacy-details > summary::after, .scanner-pending-summary::after { content: "▾"; font-size: .8rem; color: var(--muted); transition: transform 150ms ease; }
+.scanner-privacy-details[open] > summary::after, .scanner-pending-details[open] .scanner-pending-summary::after { transform: rotate(180deg); }
+.scanner-pending-details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+.scanner-pending-summary { padding-block: 6px; font-size: .92rem; color: var(--dark-green); }
+.scanner-pending-body { margin-top: 4px; }
+.scanner-pending-status { margin-top: 8px; }
+/* Post-analysis result presentation */
+.summary-product-image { width: 64px; height: 64px; flex: none; border-radius: 12px; object-fit: cover; border: 1px solid var(--line); }
+.summary-intro-text { min-width: 0; }
+.summary-verdict { font-size: 1.3rem; font-weight: 700; line-height: 1.25; color: var(--dark-green); margin-top: 6px; }
+.summary-score-line { font-size: .9rem; }
+.result-safety { margin-top: 16px; }
+.result-safety-wrap { margin-top: 16px; }
+.result-safety-wrap .result-safety { margin-top: 12px; }
+.result-safety-wrap .personal-allergen-alerts { margin-bottom: 4px; }
+.result-disclosure, .capture-panel--scanner .result-other-info { margin-top: 10px; }
+.result-disclosure > summary, .capture-panel--scanner .result-other-info > summary { display: inline-flex; align-items: center; gap: 6px; width: fit-content; cursor: pointer; font-weight: 600; list-style: none; }
+.result-disclosure > summary::-webkit-details-marker, .capture-panel--scanner .result-other-info > summary::-webkit-details-marker { display: none; }
+.result-disclosure > summary::after, .capture-panel--scanner .result-other-info > summary::after { content: "▾"; font-size: .8rem; color: var(--muted); transition: transform 150ms ease; }
+.result-disclosure[open] > summary::after, .capture-panel--scanner .result-other-info[open] > summary::after { transform: rotate(180deg); }
+.nutrition-glance-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.nutrition-glance-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.nutrition-glance-options .button { min-height: 36px; padding: 6px 12px; }
+.nutrition-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+@media (min-width: 900px) { .nutrition-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .nutrition-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+.nutrition-tile { display: grid; gap: 4px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--white); }
+[data-theme="dark"] .nutrition-tile { background: var(--elevated); }
+.nutrition-tile-label { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.nutrition-tile-value { font-size: 1.15rem; color: var(--ink); overflow-wrap: anywhere; }
+.ingredient-compact-list { margin: 6px 0 0 1.1rem; display: grid; gap: 3px; }
+.scanner-collapsed-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 4px 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.scanner-collapsed-thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.scanner-collapsed-thumbs img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.scanner-collapsed-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.scanner-collapsed-profile { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0; }
+.scanner-collapsed-actions .button { min-height: 44px; }
+.scanner-action-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin-top: 18px; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+[data-theme="dark"] .scanner-action-bar { background: var(--elevated); }
+.scanner-action-bar > div { margin: 0 !important; }
+.scanner-action-bar .button { min-height: 44px; }
+.scanner-action-bar a.text-link { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--dark-green); font-weight: 600; font-size: .86rem; text-decoration: none; white-space: nowrap; }
+[data-theme="dark"] .scanner-action-bar a.text-link { background: var(--elevated); }
+.scanner-action-bar a.text-link:hover { background: var(--mint); }
+@media (max-width: 640px) {
+  .scanner-action-bar { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding: 8px; }
+  .scanner-action-bar > div { flex: 0 0 auto; }
+  .scanner-action-bar .button { flex: 0 0 auto; white-space: nowrap; }
+}
+.capture-panel--scanner .scanner-save-later { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; }
+.capture-panel--scanner .scanner-save-later .button { min-height: 44px; }
+/* Food Scanner page header (scannerPage only) */
+.scanner-page-wrap .page-header { align-items: center; }
+.scanner-page-wrap .page-header-actions { flex-wrap: nowrap; align-items: center; }
+.scanner-page-wrap .page-header-actions .select-control { width: auto; min-width: 9rem; }
+.scanner-page-wrap .page-header-actions .button { flex: none; min-height: 44px; }
+@media (max-width: 639px) {
+  .scanner-page-wrap .page-header { gap: 10px; margin-bottom: 16px; padding-bottom: 12px; }
+  .scanner-page-wrap .page-header-actions { width: 100%; justify-content: space-between; }
+  .scanner-page-wrap .page-header-actions .select-control { flex: 1 1 auto; min-width: 0; }
+}
 
 .data-table { width: 100%; border-collapse: collapse; text-align: left; }
 .data-table th, .data-table td { padding: 12px; border-bottom: 1px solid var(--line); }

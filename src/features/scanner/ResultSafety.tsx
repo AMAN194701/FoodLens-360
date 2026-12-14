@@ -1,0 +1,74 @@
+import { useLanguage } from '../i18n/LanguageProvider';
+import { AlertTriangle } from 'lucide-react';
+import { useProfiles } from '../profiles/ProfileProvider';
+import { matchAllLabelAllergens, matchProfileAllergens } from '../profiles/allergen-match';
+import { PersonalAllergenAlerts } from '../profiles/PersonalAllergenAlerts';
+import { allergyLabels } from '../profiles/profiles';
+import { buildSummary } from '../../../shared/product-summary';
+import type { LabelResult } from '../../../shared/result-view';
+
+function photoList(photos: number[]) {
+  return `${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}`;
+}
+
+export function ResultSafety({ result, limited = false }: { result: LabelResult; limited?: boolean }) {
+  const {t:uiText}=useLanguage();
+  const { activeProfile } = useProfiles();
+  const summary = buildSummary(result, activeProfile?.goals);
+  const allAllergens = matchAllLabelAllergens(result.readings);
+  const personal = activeProfile && activeProfile.allergies.length > 0
+    ? matchProfileAllergens(activeProfile.allergies, result.readings) : undefined;
+  const important = ['declared_allergens', 'precautionary_allergens']
+    .flatMap((name) => summary.safety.filter(({ field }) => field === name));
+  const ingredientDetected = allAllergens.ingredients.filter(({ allergy }) =>
+    !allAllergens.declared.some((entry) => entry.allergy === allergy));
+  const dates = summary.safety.filter(({ field }) => field === 'expiry_date' || field === 'mfg_date');
+  const disputedDate = result.conflicts.some(({ field }) => field === 'expiry_date');
+  const hasIngredientList = result.readings.some(({ field }) => field === 'ingredients');
+  const allergenGap = !summary.declared && !ingredientDetected.length && !allAllergens.precautionary.length;
+  const commercial = summary.warningGroups.commercial;
+
+  return (
+    <div className="result-safety-wrap">
+      {personal && activeProfile && (
+        <PersonalAllergenAlerts result={personal} allergies={activeProfile.allergies} limited={limited} />
+      )}
+    <aside className="summary-safety result-safety" aria-label={uiText("Important label safety information")}>
+      <AlertTriangle size={19} aria-hidden="true" />
+      <div>
+        <h4>{uiText("Allergens & package warnings")}</h4>
+        {important.length > 0 && <ul>{important.map((item) => (
+          <li key={`${item.field}:${item.value}`}><strong>{uiText(item.field === 'declared_allergens' ? 'Contains' : 'Possible traces or cross-contact')}:</strong> {item.value} <span className="muted">· {photoList([...new Set(item.sources.map(({ photo }) => photo))])}</span></li>
+        ))}</ul>}
+        {ingredientDetected.length > 0 && (
+          <p><strong>Detected in ingredients:</strong> {ingredientDetected.map(({ allergy, sources }) => `${uiText(allergyLabels[allergy])} (${[...new Set(sources.flatMap((s) => s.terms))].join(', ')})`).join(', ')} <span className="muted">· {photoList([...new Set(ingredientDetected.flatMap(({ sources }) => sources.map((s) => s.photo)))])}</span></p>
+        )}
+        {!summary.declared && ingredientDetected.length > 0 && (
+          <p className="muted">No separate allergen declaration box was read. Check the original package for other allergens or cross-contact.</p>
+        )}
+        {allergenGap && (
+          <p>{hasIngredientList && !allAllergens.incomplete
+            ? 'No separate allergen declaration box was read; none of the 14 tracked allergens matched the readable ingredients. Check the original package.'
+            : uiText('Allergens not assessed. Check the original package.')}</p>
+        )}
+        {summary.warningGroups.safety.length > 0 && (
+          <ul>{summary.warningGroups.safety.map(({ label, reading }) => (
+            <li key={`${reading.field}:${reading.value}`}><strong>{label}:</strong> {reading.value} <span className="muted">· Photo {reading.photo}</span></li>
+          ))}</ul>
+        )}
+        {dates.map((item) => <p key={`${item.field}:${item.value}`}><strong>{item.field === 'mfg_date' ? 'Packed / Mfg date' : 'Printed date'}:</strong> {item.value} <span className="muted">· {photoList([...new Set(item.sources.map(({ photo }) => photo))])}</span></p>)}
+        {disputedDate && <p>Printed dates conflict. Check the original package.</p>}
+        {!summary.warningGroups.all.length && !important.length && !ingredientDetected.length && <p>{uiText('Package warnings unavailable in this scan.')}</p>}
+        {commercial.length > 0 && (
+          <details className="result-other-info">
+            <summary>{uiText('Other package information')}</summary>
+            <ul className="muted">{commercial.map(({ label, reading }) => (
+              <li key={`${reading.field}:${reading.value}`}><strong>{label}:</strong> {reading.value} · Photo {reading.photo}</li>
+            ))}</ul>
+          </details>
+        )}
+      </div>
+    </aside>
+    </div>
+  );
+}

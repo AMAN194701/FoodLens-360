@@ -1,3 +1,4 @@
+import { useLanguage } from '../i18n/LanguageProvider';
 import { AskCoach } from '../coach/handoff';
 import type { SuccessfulScan } from '../comparison/store';
 import { useEffect, useState } from 'react';
@@ -5,11 +6,11 @@ import type { ManualAmount } from './match-score';
 import { UserRound } from 'lucide-react';
 import type { LabelResult } from '../../../shared/result-view';
 import { useProfiles } from './ProfileProvider';
-import { PersonalAllergenAlerts } from './PersonalAllergenAlerts';
 import { profileLabelNotes } from './profile-label-notes';
 import { MatchScore } from './MatchScore';
 
-export function ProfileLabelCheck({ result, limited = false, scan }: { result: LabelResult; limited?: boolean; scan?: SuccessfulScan }) {
+export function ProfileLabelCheck({ result, scan }: { result: LabelResult; limited?: boolean; scan?: SuccessfulScan }) {
+  const {t:uiText}=useLanguage();
   const { activeProfile } = useProfiles();
   const [manual, setManual] = useState<ManualAmount[]>([]);
   useEffect(() => { setManual([]); }, [result.nutrients, result.nutrientConflicts]);
@@ -22,9 +23,6 @@ export function ProfileLabelCheck({ result, limited = false, scan }: { result: L
         <UserRound size={18} aria-hidden="true" />
         <h3 className="font-semibold">Label check for {activeProfile.name}</h3>
       </div>
-      {activeProfile.allergies.length > 0 && (
-        <PersonalAllergenAlerts result={notes.allergens} allergies={activeProfile.allergies} limited={limited} />
-      )}
       <MatchScore result={result} goals={activeProfile.goals} manual={manual} setManual={setManual} />
       {scan && manual.length > 0 && <div className="mt-2"><AskCoach attachment={{
         product: { id: 'current-scan', result: scan, photoCount: 1 }, corrections: manual,
@@ -35,7 +33,7 @@ export function ProfileLabelCheck({ result, limited = false, scan }: { result: L
         ))}</ul>
       )}
       {activeProfile.custom && (
-        <p className="mt-2"><strong>Your note:</strong> <span className="whitespace-pre-wrap">{activeProfile.custom}</span></p>
+        <p className="mt-2"><strong>{uiText('Your note (not counted in the score):')}</strong> <span className="whitespace-pre-wrap">{activeProfile.custom}</span></p>
       )}
       {!activeProfile.allergies.length && !notes.goals.length && !activeProfile.custom && (
         <p className="muted mt-1">Add goals or preferences in User Profile to see a personal label check.</p>

@@ -108,8 +108,8 @@ try {
   await locale.selectOption('en');
 
   await page.evaluate(()=>new Promise((resolve,reject)=>{
-    const seed=indexedDB.open('foodlens-offline',1);
-    seed.onupgradeneeded=()=>seed.result.createObjectStore('scan-drafts',{keyPath:['owner','id']}).createIndex('workspace','owner');
+    const seed=indexedDB.open('foodlens-offline',2);
+    seed.onupgradeneeded=()=>{ if(!seed.result.objectStoreNames.contains('scan-drafts')) seed.result.createObjectStore('scan-drafts',{keyPath:['owner','id']}).createIndex('workspace','owner'); };
     seed.onsuccess=()=>{
       const db=seed.result;
       const tx=db.transaction('scan-drafts','readwrite');
@@ -122,14 +122,16 @@ try {
     };
     seed.onerror=()=>reject(seed.error);
   }));
-  await page.goto(base+'/scanner');
+  await page.goto(base+'/history');
+  await page.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await page.getByRole('button',{name:'Open draft',exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Open draft',exact:true}).count(),1);
   await page.getByRole('button',{name:'Delete draft',exact:true}).click();
   await page.getByRole('button',{name:'Confirm deletion',exact:true}).click();
   await page.getByText('Draft deleted.').waitFor();
   await page.getByText('You are offline. Saved records and local tools still work.').waitFor();
-  await page.getByLabel('Choose images').setInputFiles('public/packaged-groceries.webp');
+  await page.goto(base+'/scanner');
+  await page.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
   await page.evaluate(()=>{
     const put=IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put=function(...args){
@@ -137,19 +139,20 @@ try {
       throw new DOMException('Synthetic quota failure','QuotaExceededError');
     };
   });
-  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByRole('button',{name:'Save for later',exact:true}).click();
   await page.getByText(/Pending draft storage is unavailable or full/).waitFor();
   assert.equal(await page.locator('.photo-grid img').count(),1);
   const other=await desktop.newPage();
   other.setDefaultTimeout(12000);
-  await other.goto(base+'/scanner');
+  await other.goto(base+'/history');
+  await other.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await other.getByText('No saved drafts.',{exact:true}).waitFor();
   const draftStart=performance.now();
-  await page.getByRole('button',{name:'Save draft',exact:true}).click();
+  await page.getByRole('button',{name:'Save for later',exact:true}).click();
   await page.getByText('Draft saved on this device.',{exact:true}).waitFor();
   await other.getByRole('button',{name:'Open draft',exact:true}).waitFor();
   const draftWriteMs=performance.now()-draftStart;
-  assert.ok(await page.getByRole('button',{name:'Analyze Product',exact:true}).isDisabled());
+  assert.ok(await page.getByRole('button',{name:'Check this food',exact:true}).isDisabled());
   assert.equal(requests,0);
   const idb=await page.evaluate(async()=>{
     const values=[];
@@ -171,49 +174,38 @@ try {
     }
     return values.sort((a,b)=>a-b);
   });
-  await page.reload();
+  await page.goto(base+'/history');
+  await page.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await page.getByRole('button',{name:'Open draft',exact:true}).click();
   await page.locator('.photo-grid img').waitFor();
   const beforeReconnect=requests;
   await desktop.setOffline(false);
-  await page.getByText('Ready for manual analysis').waitFor();
+  await page.getByRole('button',{name:'Check this food',exact:true}).waitFor();
   assert.equal(requests,beforeReconnect);
   blockUpload=true;
-  await page.getByRole('button',{name:'Analyze Product',exact:true}).dblclick({force:true});
-  await page.waitForFunction(()=>document.body.textContent.includes('Analysis in progress'));
+  await page.getByRole('button',{name:'Check this food',exact:true}).dblclick({force:true});
+  await page.getByText(/Checking photos and reading the label/).waitFor();
   await other.getByText(/Analysis in progress · Photos:/).waitFor();
   await other.getByRole('button',{name:'Open draft',exact:true}).click();
-  await other.getByRole('button',{name:'Analyze Product',exact:true}).click();
+  await other.getByRole('button',{name:'Check this food',exact:true}).click();
   await other.getByText(/draft is already running/i).waitFor();
   assert.equal(requests,beforeReconnect+1);
   blockUpload=false;releaseUpload?.();
   await page.getByRole('heading',{name:'Label analysis'}).waitFor();
-  await page.getByText(/Analysis complete · Photos:/).waitFor();
+  await other.goto(base+'/history');
+  await other.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await other.getByText(/Analysis complete · Photos:/).waitFor();
-  await page.reload();
-  await page.getByRole('button',{name:'Reopen analysis',exact:true}).click();
+  await page.goto(base+'/history');
+  await page.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
+  await page.locator('details').filter({hasText:'Saved drafts & storage'}).getByRole('button',{name:'Reopen analysis',exact:true}).click();
   await page.getByRole('heading',{name:'Label analysis'}).waitFor();
   assert.equal(requests,beforeReconnect+1);
+  await page.getByRole('button',{name:'Change',exact:true}).click();
   await page.getByLabel('Active nutrition profile').selectOption('neutral');
-  const alternatives=page.getByRole('region',{name:'Better alternatives for you'});
-  await alternatives.getByRole('button',{name:'Find alternatives'}).click();
-  await alternatives.getByRole('heading',{name:'Cached biscuit'}).waitFor();
-  await page.waitForFunction(async()=>new Promise((resolve)=>{
-    const request=indexedDB.open('foodlens-offline',2);
-    request.onsuccess=()=>{
-      const db=request.result;
-      const tx=db.transaction('public-catalogue','readonly');
-      const count=tx.objectStore('public-catalogue').count();
-      tx.oncomplete=()=>{db.close();resolve(count.result>0);};
-    };
-  }));
+  assert.equal(await page.getByRole('region',{name:'Better alternatives for you'}).count(),0);
   await desktop.setOffline(true);
-  await page.reload();
-  await page.getByRole('button',{name:'Reopen analysis',exact:true}).click();
-  await page.getByRole('region',{name:'Better alternatives for you'}).getByRole('button',{name:'Find alternatives'}).click();
-  await page.getByRole('heading',{name:'Cached biscuit'}).waitFor();
-  await page.getByText('Showing saved catalogue records. Retrieval dates appear with each product.').waitFor();
-  assert.equal(catalogueRequests,1);
+  await page.goto(base+'/history');
+  await page.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await desktop.setOffline(false);
   await page.getByRole('button',{name:'Delete draft',exact:true}).click();
   await page.getByRole('button',{name:'Confirm deletion',exact:true}).click();

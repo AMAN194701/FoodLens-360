@@ -33,35 +33,38 @@ try {
     assert.deepEqual([...new URL(route.request().url()).searchParams.keys()],['category','barcode']);
     return route.fulfill({json:{candidates:[fixture('12345687','Alternative biscuit',2)]}});
   });
-  await page.getByLabel('Choose images').setInputFiles('public/packaged-groceries.webp');
-  await page.getByRole('button',{name:'Analyze Product'}).click();
-  const alternatives=page.getByRole('region',{name:'Better alternatives for you'});
-  await alternatives.waitFor();
+  await page.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
+  await page.getByRole('button',{name:'Check this food'}).click();
+  await page.getByRole('heading',{name:'Label analysis'}).waitFor();
+  // Better alternatives were removed from the Scanner result; the retained
+  // catalogue endpoint contract is exercised directly (ranking and caching
+  // behaviour remain covered by tests/alternatives.test.mjs).
+  assert.equal(await page.getByRole('region',{name:'Better alternatives for you'}).count(),0);
   assert.equal(lookups,0);
-  await alternatives.getByRole('button',{name:'Find alternatives'}).click();
-  await alternatives.getByRole('heading',{name:'Alternative biscuit'}).waitFor();
-  await alternatives.getByText(/75%/).waitFor();
-  await alternatives.getByText('View product details').click();
-  await alternatives.getByText('Allergen declaration unavailable.').waitFor();
+  const catalogue = await page.evaluate(async () => {
+    const first = await fetch('/api/packaged-food/catalogue?category=en%3Abiscuits&barcode=12345687');
+    const body = await first.json();
+    return { status: first.status, count: body.candidates?.length, sugar: body.candidates?.[0]?.nutriments?.['added-sugars_100g'] };
+  });
+  assert.equal(catalogue.status,200);
+  assert.equal(catalogue.count,1);
+  assert.equal(lookups,1);
+  await page.getByRole('button',{name:'Change',exact:true}).click();
   await page.getByLabel('Active nutrition profile').selectOption('wheat');
-  await alternatives.getByRole('heading',{name:'No sufficiently supported alternatives found.'}).waitFor();
+  await page.getByRole('region',{name:'Personalized allergen warnings'}).waitFor();
   await page.getByLabel('Active nutrition profile').selectOption('sugar');
-  await alternatives.getByRole('heading',{name:'Alternative biscuit'}).waitFor();
   for(const width of [320,390]) {
     await page.setViewportSize({width,height:780});
     assert.ok(await page.getByRole('main').evaluate(el=>el.scrollWidth<=el.clientWidth));
   }
-  await alternatives.getByRole('button',{name:'Add to comparison'}).click();
+  await page.setViewportSize({width:1280,height:850});
   await page.getByRole('button',{name:'Add to comparison',exact:true}).click();
-  await alternatives.getByRole('link',{name:'View comparison'}).click();
-  await page.getByRole('heading',{name:'Nutrition comparison'}).waitFor();
-  await page.getByRole('button',{name:'Scan actual package'}).waitFor();
-  await page.getByRole('link',{name:'Open Food Facts',exact:true}).waitFor();
+  await page.getByRole('link',{name:'View comparison'}).click();
+  await page.getByRole('region',{name:'Saved comparison products'}).getByRole('heading',{name:'First biscuit'}).waitFor();
   await page.reload();
-  await page.getByRole('region',{name:'Saved comparison products'}).getByRole('heading',{name:'Alternative biscuit'}).waitFor();
-  assert.equal(lookups,1);
+  await page.getByRole('region',{name:'Saved comparison products'}).getByRole('heading',{name:'First biscuit'}).waitFor();
   assert.equal(scans,1);
-  console.log('Chrome passed opt-in discovery, catalogue evidence, local profile switching, allergy filtering, mobile width, mixed comparison and reload.');
+  console.log('Chrome passed catalogue endpoint contract, scanner alternatives removal, local profile switching, allergy alerts, mobile width, comparison handoff and reload.');
 } finally {
   await browser?.close();
   server.kill();

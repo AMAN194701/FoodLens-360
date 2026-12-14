@@ -43,7 +43,7 @@ In a second terminal, start Vite.
 npm run dev
 ```
 
-Open the URL printed by Vite, usually `http://localhost:5173`. Open **Food Scanner**, add one to five photos of the same package, and select **Analyze Product**. Include the front, nutrition table, and ingredients when possible. Include overlapping packaging details when submitting several photos. The Vite server proxies the analysis request to your local Worker.
+Open the URL printed by Vite, usually `http://localhost:5173`. Open **Food Scanner**, add one to five photos of the same package, and select **Check this food**. Include the front, nutrition table, and ingredients when possible. Include overlapping packaging details when submitting several photos. The Vite server proxies the analysis request to your local Worker.
 
 The scanner accepts JPEG, PNG, and WebP photos up to 10 MB each before preparing them for submission. The live camera needs HTTPS or localhost and camera permission. Selected photos stay in the browser until you submit a packaged-food scan. Submitted package photos go to Google Gemini through the Worker. The images are re-encoded, with original filenames and metadata removed. A separate optional request sends short, validated label points so Gemini can prioritize the summary. Google may use free-tier submissions to improve its products. Keep personal details out of the photos.
 
@@ -106,6 +106,6 @@ Open **AI Nutrition Coach** to complete a 3-step lifestyle, food-availability, a
 
 ## Language, installation and offline use
 
-Select **English**, **हिन्दी**, or **ગુજરાતી** at the top of the workspace. Original label text stays as printed. After opening the production build online once, supported pages and saved records can reopen offline. Save photos as a pending draft, then explicitly choose **Analyze Product** when connected. New Gemini analysis, broader catalogue discovery and cloud sync require a connection.
+Select **English**, **हिन्दी**, or **ગુજરાતી** at the top of the workspace. Original label text stays as printed. After opening the production build online once, supported pages and saved records can reopen offline. Save photos as a pending draft, then explicitly choose **Check this food** when connected. New Gemini analysis, broader catalogue discovery and cloud sync require a connection.
 
 [Language coverage](docs/MULTILINGUAL_SUPPORT.md) · [Offline feature matrix](docs/OFFLINE_ARCHITECTURE.md#online-versus-offline) · [PWA installation and measured performance](docs/PWA.md)

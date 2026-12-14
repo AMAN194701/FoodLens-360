@@ -56,13 +56,14 @@ try {
   });
 
   await page.goto(base + '/scanner');
-  await page.getByLabel('Choose images').setInputFiles(['public/packaged-groceries.webp', 'public/packaged-groceries.webp']);
-  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await page.getByLabel('Upload images').setInputFiles(['public/packaged-groceries.webp', 'public/packaged-groceries.webp']);
+  await page.getByRole('button', { name: 'Save for later', exact: true }).click();
   await page.getByText('Draft saved on this device.', { exact: true }).waitFor();
 
-  await page.reload();
+  await page.goto(base + '/history');
+  await page.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await page.getByRole('button', { name: 'Open draft', exact: true }).click();
-  await page.getByRole('button', { name: 'Analyze Product', exact: true }).click();
+  await page.getByRole('button', { name: 'Check this food', exact: true }).click();
   await page.getByRole('button', { name: 'Confirm same package' }).waitFor();
   assert.equal(requests, 1);
 
@@ -93,7 +94,8 @@ try {
   assert.deepEqual(stored, { status: 'success', userConfirmed: true, files: 0, photos: 2 });
 
   // Reopening after reload shows the unified analysis without re-analyzing.
-  await page.reload();
+  await page.goto(base + '/history');
+  await page.locator('summary').filter({hasText:'Saved drafts & storage'}).click();
   await page.getByRole('button', { name: 'Reopen analysis', exact: true }).click();
   await page.getByRole('heading', { name: 'Label analysis' }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Confirm same package' }).count(), 0);

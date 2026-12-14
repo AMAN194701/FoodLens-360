@@ -26,8 +26,8 @@ try {
     ? raw('Test sugar-free biscuit','Sugar-free','0.5')
     : raw('Another biscuit','Low sugar','9')}));
   await page.goto(base+'/scanner');
-  await page.getByLabel('Choose images').setInputFiles('public/packaged-groceries.webp');
-  await page.getByRole('button',{name:'Analyze Product'}).click();
+  await page.getByLabel('Upload images').setInputFiles('public/packaged-groceries.webp');
+  await page.getByRole('button',{name:'Check this food'}).click();
   const claims=page.getByRole('region',{name:'Marketing Claim Verification'});
   await claims.getByText('Supported by available evidence').waitFor();
   const warning=page.getByRole('complementary',{name:'Important label safety information'});
@@ -48,6 +48,8 @@ try {
   await capture.getByLabel('Choose images').setInputFiles('public/packaged-groceries.webp');
   await capture.getByRole('button',{name:'Analyze Product'}).click();
   await capture.getByRole('button',{name:'Add to comparison'}).click();
+  await page.locator('summary').filter({hasText:'View detailed comparison'}).click();
+  await page.getByRole('tab',{name:'Marketing claims'}).click();
   await page.locator('.claim-comparison > summary').click();
   const compared=page.locator('.claim-comparison');
   await compared.getByText('Supported by available evidence').waitFor();

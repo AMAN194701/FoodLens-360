@@ -40,6 +40,7 @@ try {
     {id:'wheat',name:'Wheat allergy',goals:['high_protein'],allergies:['wheat'],custom:''},
   ]})));
   await page.reload();
+  await page.getByText('Checking this food for Protein goal').waitFor();
   const requests = [];
   const batches = [{name:'First biscuit',protein:'3',sugar:'0',count:1},
     {name:'Second biscuit',protein:'10',sugar:'8',count:2},{name:'Replacement biscuit',protein:'10',sugar:'0',count:1}];
@@ -54,8 +55,8 @@ try {
     assert.equal(result.status,'success');
     await route.fulfill({json:result});
   });
-  await page.getByLabel('Choose images').setInputFiles(picture);
-  await page.getByRole('button',{name:'Analyze Product'}).click();
+  await page.getByLabel('Upload images').setInputFiles(picture);
+  await page.getByRole('button',{name:'Check this food'}).click();
   await page.getByRole('button',{name:'Add to comparison'}).click();
   await page.getByRole('status').getByText('Added to comparison').waitFor();
   await page.getByRole('link',{name:'View comparison'}).click();

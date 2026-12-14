@@ -33,6 +33,16 @@ export function MatchScore({ result, goals, manual, setManual }: {
   const basis = basisChoice ?? match.basis;
   const ring = scoreRing(match.score);
   const limited = match.status === 'scored' && match.range[0] !== match.range[1];
+  const goalCriterion: Partial<Record<Goal, Criterion>> = {
+    high_protein: 'protein', fitness: 'protein', higher_fibre: 'fibre',
+    lower_sugar: 'added_sugars', lower_sodium: 'sodium', weight_management: 'energy',
+  };
+  const countedGoals = goals.filter((goal) => {
+    const criterion = goalCriterion[goal];
+    if (criterion) return match.criteria.some((item) => item.id === criterion && item.impact !== 'unavailable' && item.weight > scoreRules[criterion].baseWeight);
+    if (goal === 'micronutrients') return match.criteria.some((item) => ['calcium', 'iron', 'vitamin_d', 'magnesium', 'potassium'].includes(item.id) && item.impact !== 'unavailable');
+    return false;
+  });
 
   return (
     <section className="match-score" aria-label={uiText("FoodLens Match Score")}>
@@ -47,10 +57,10 @@ export function MatchScore({ result, goals, manual, setManual }: {
         </div>
         <div>
           <h4 className="font-semibold">{uiText("FoodLens Match Score")}</h4>
-          <p className="muted">{uiText("A preference match for your nutrition goals. Check allergens and package warnings separately.")}</p>
+          <p className="muted">{uiText("How well this fits your goals. Check allergens and package warnings separately.")}</p>
           <div className="mt-1" aria-live="polite">
             {match.status === 'scored' ? (
-              <p><strong>{match.score} out of 100</strong>{match.provisional && ' · Provisional'} · {uiText(scoreBasisLabels[match.basis])}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
+              <p><strong>{match.score} out of 100</strong>{match.provisional && ` · Provisional — ${uiText('Based on incomplete information')}`} · {uiText(scoreBasisLabels[match.basis])}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
             ) : <p><strong>{uiText("Insufficient information.")}</strong> {match.reason}</p>}
           </div>
         </div>
@@ -59,12 +69,15 @@ export function MatchScore({ result, goals, manual, setManual }: {
         <p><strong>{uiText("Data completeness")}</strong> · {match.completeness.percent}%</p>
         <progress aria-label={uiText("Nutrition data completeness")} max={100} value={match.completeness.percent} />
         {match.status === 'scored' && match.provisional && (
-          <p className="muted">Some amounts are missing, shown as limits, or corrected by you. Missing criteria earn no points.</p>
+          <p className="muted">Some amounts are missing, shown as limits, or corrected by you. Missing criteria earn no points. Data completeness shows how much needed label information was readable — it is not a confidence or accuracy score.</p>
         )}
         {match.unassessedGoals.length > 0 && <p className="muted">
           Goals that couldn’t be assessed: {match.unassessedGoals.map((goal) => goalLabels[goal]).join(', ')}.
           {match.unassessedGoals.includes('lower_sugar') && ' Total sugar cannot replace added sugar.'}
         </p>}
+        {goals.length > 0 && <p className="muted">{countedGoals.length
+          ? `${uiText('Goals counted in this score')}: ${countedGoals.map((goal) => goalLabels[goal]).join(', ')}.`
+          : uiText('Your selected goals did not change the weighting for this score.')}</p>}
         <p className="muted">{match.completeness.count} of {match.completeness.total} nutrients could be used for this profile. Missing amounts reduce completeness.</p>
       </div>
       <details className="match-explanation">

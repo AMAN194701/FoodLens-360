@@ -140,3 +140,13 @@ test('Worker extraction uses one image request and sanitizes linked claim text',
   assert.equal(claim.status,'insufficient');
   assert.deepEqual(claim.claim.qualifiers,[]);
 });
+
+test('brand-name disclaimers are not nutrition claims or promotional slogans', () => {
+  const result = outcome('This product does not contain gold');
+  assert.equal(result.claim.category, 'disclaimer');
+  assert.equal(result.status, 'no-rule');
+  assert.match(result.verdict, /disclaimer/i);
+  assert.equal(outcome('Hand made with love').claim.category, 'promotional');
+  assert.equal(outcome('No preservatives').claim.category, 'absence');
+  assert.equal(outcome('Does not contain milk').claim.category, 'disclaimer');
+});

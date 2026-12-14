@@ -14,15 +14,18 @@ export function ClaimVerification({ scan, files }: { scan: SuccessfulScan; files
   const { products } = useComparison();
   const id = useId();
   const claims = assessClaims(scan, products);
-  const verifiable = claims.filter(({ claim }) => claim.category !== 'promotional');
+  const verifiable = claims.filter(({ claim }) => claim.category !== 'promotional' && claim.category !== 'disclaimer');
   const promotional = claims.filter(({ claim }) => claim.category === 'promotional');
+  const disclaimers = claims.filter(({ claim }) => claim.category === 'disclaimer');
   const supported = verifiable.filter(({status})=>status==='supported').length;
   const discrepancies = verifiable.filter(({status})=>status==='discrepancy').length;
   return <Panel className="comparison-panel claim-verification">
     <section aria-labelledby={id}>
       <h2 className="claim-heading" id={id}><ClipboardCheck size={20} aria-hidden="true" /> {uiText("Marketing Claim Verification")}</h2>
       <p className="muted mt-1">See what the package evidence supports under the Indian rules FoodLens has reviewed. These assessments are independent of FSSAI.</p>
-      {!claims.length ? <p className="muted mt-3">No printed marketing claims were identified in these photos.</p> : <>
+      {!claims.length ? <p className="muted mt-3">{scan.issues.length > 0
+        ? 'Some parts of the package couldn’t be read clearly, so claims may be present but weren’t readable in these photos.'
+        : 'No nutrition or health claims were identified in the readable package text.'}</p> : <>
         {verifiable.length > 0 && <>
           <dl className="claim-overview">
             <div><dt>Nutritional &amp; health claims</dt><dd>{verifiable.length}</dd></div>
@@ -32,10 +35,15 @@ export function ClaimVerification({ scan, files }: { scan: SuccessfulScan; files
           </dl>
           <div className="claim-cards">{verifiable.map((claim)=><ClaimCard key={claim.claim.wording} assessment={claim} files={files} />)}</div>
         </>}
-        {promotional.length > 0 && <details className="comparison-original mt-3" open={!verifiable.length || undefined}>
+        {promotional.length > 0 && <details className="comparison-original mt-3" open={!verifiable.length && !disclaimers.length || undefined}>
           <summary>General promotional statements ({promotional.length})</summary>
           <p className="muted mt-1">Ordinary slogans and craft statements are separated from quantitative nutritional or clinical claims.</p>
           <div className="claim-cards mt-2">{promotional.map((claim)=><ClaimCard key={claim.claim.wording} assessment={claim} files={files} />)}</div>
+        </details>}
+        {disclaimers.length > 0 && <details className="comparison-original mt-3" open={!verifiable.length && !promotional.length || undefined}>
+          <summary>{uiText('Package disclaimers & other notices')} ({disclaimers.length})</summary>
+          <p className="muted mt-1">Brand-name and package disclaimers are separated from nutrition, health and promotional claims.</p>
+          <div className="claim-cards mt-2">{disclaimers.map((claim)=><ClaimCard key={claim.claim.wording} assessment={claim} files={files} />)}</div>
         </details>}
       </>}
     </section>
@@ -69,8 +77,8 @@ function ClaimCard({ assessment, files }: { assessment: Assessment; files?: File
   return <article className="claim-card">
     <div className="claim-card-heading">
       <div><p className="muted text-sm">{categoryNames[claim.category]}</p><h3>{claim.wording}</h3></div>
-      <span className="claim-status" data-status={claim.category === 'promotional' ? 'promotional' : status}>
-        {claim.category === 'promotional' ? 'Promotional slogan' : uiText(outcomes[status])}
+      <span className="claim-status" data-status={claim.category === 'promotional' ? 'promotional' : claim.category === 'disclaimer' ? 'disclaimer' : status}>
+        {claim.category === 'promotional' ? 'Promotional slogan' : claim.category === 'disclaimer' ? uiText('Package disclaimer') : uiText(outcomes[status])}
       </span>
     </div>
     <p className="mt-2">{verdict}</p>

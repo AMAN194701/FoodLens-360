@@ -2,7 +2,7 @@ import { approveDraft,confirmDraftResult,settleDraft } from '../offline/drafts';
 import type { ScanDraft } from '../offline/drafts';
 import { useConnectivity } from '../offline/connectivity';
 import { useLanguage } from '../i18n/LanguageProvider';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ShieldCheck, Sparkles } from 'lucide-react';
 import { maxPhotos } from '../../../shared/packaged-food';
@@ -15,7 +15,7 @@ import { AnalysisRequestError, submitPhotos } from './submitPhotos';
 
 export type ScanAction = (scan: Extract<Analysis, { status: 'success' }>, files: File[], photoCount: number) => ReactNode;
 
-export function PackagedAnalysis({ files, scanAction, showProfile = true, afterResult, draft, onDraftChanged }: { files: File[]; scanAction?: ScanAction; showProfile?: boolean; afterResult?: ScanAction; draft?: ScanDraft; onDraftChanged?:()=>void }) {
+export function PackagedAnalysis({ files, scanAction, showProfile = true, afterResult, draft, onDraftChanged, scannerPage = false, onResultReady, inputCollapsed = false, resultActions }: { files: File[]; scanAction?: ScanAction; showProfile?: boolean; afterResult?: ScanAction; draft?: ScanDraft; onDraftChanged?:()=>void; scannerPage?: boolean; onResultReady?: (ready: boolean) => void; inputCollapsed?: boolean; resultActions?: ScanAction }) {
   const {t}=useLanguage();
   const online=useConnectivity();
   const dirty=!!draft && !draft.result && (files.length!==draft.files.length || files.some((file,index)=>file!==draft.files[index]));
@@ -29,6 +29,14 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
   const [loading, setLoading] = useState(false);
   const [retryUntil, setRetryUntil] = useState(0);
   const activeRequest = useRef<AbortController>(undefined);
+  const checkHelperId = useId();
+  const [productImageUrl, setProductImageUrl] = useState('');
+  useEffect(() => {
+    if (!scannerPage || !files[0]) { setProductImageUrl(''); return; }
+    const url = URL.createObjectURL(files[0]);
+    setProductImageUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [files, scannerPage]);
 
   useEffect(() => {
     setResult(draft?.result);
@@ -53,6 +61,10 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
     ];
     return extras.length ? { ...result, readings: [...result.readings, ...extras] } : result;
   })();
+
+  useEffect(() => {
+    onResultReady?.(effectiveResult?.status === 'success');
+  }, [effectiveResult?.status, onResultReady]);
 
   useEffect(() => {
     if (!retryUntil) return;
@@ -104,30 +116,50 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
     }
   }
 
+  const checkBlocked = !online || dirty || !!draft?.result || (result?.status==='success' && !!draft) || loading || !!retryUntil || !files.length || files.length > maxPhotos;
+  const fullPrivacy = 'When you choose Analyze Product, your selected photos are sent to Google Gemini. Gemini may also prioritize short label highlights. Health profiles are excluded. Google may use free-tier submissions to improve its products. Use package-only photos without personal, confidential, or sensitive information.';
   return (
     <div className="analysis-controls">
-      <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> When you choose Analyze Product, your selected photos are sent to Google Gemini. Gemini may also prioritize short label highlights. Health profiles are excluded. Google may use free-tier submissions to improve its products. Use package-only photos without personal, confidential, or sensitive information.</p>
-      <p className="muted mt-2">Use up to {maxPhotos} sharp photos of one product. Include the front and readable nutrition and ingredient labels, with overlapping package details if possible.</p>
-      {showProfile && <div className="mt-4">
+      {!scannerPage && <>
+        <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> {fullPrivacy}</p>
+        <p className="muted mt-2">Use up to {maxPhotos} sharp photos of one product. Include the front and readable nutrition and ingredient labels, with overlapping package details if possible.</p>
+      </>}
+      {!(scannerPage && inputCollapsed) && <>
+      {showProfile && !scannerPage && <div className="mt-4">
         <ProfileSelector manageLink />
         {storageUnavailable && <p className="muted mt-1" role="status">Browser storage is unavailable. Profile changes may be lost on reload.</p>}
       </div>}
-      <div className="mt-4 flex flex-wrap gap-3">
-        <button type="button" className="button primary" disabled={!online || dirty || !!draft?.result || (result?.status==='success' && !!draft) || loading || !!retryUntil || !files.length || files.length > maxPhotos} onClick={() => void analyze()}>
-          <Sparkles size={18} aria-hidden="true" /> {t(error ? 'Retry analysis' : 'Analyze Product')}
-        </button>
+      <div className={scannerPage ? 'scanner-check-row' : 'mt-4 flex flex-wrap gap-3'}>
+        {scannerPage ? (
+          <button type="button" className="button primary scanner-check-button" aria-disabled={checkBlocked || undefined} aria-describedby={!files.length ? checkHelperId : undefined} onClick={() => { if (!checkBlocked) void analyze(); }}>
+            <Sparkles size={18} aria-hidden="true" /> {t(error ? 'Retry analysis' : 'Check this food')}
+          </button>
+        ) : (
+          <button type="button" className="button primary" disabled={checkBlocked} onClick={() => void analyze()}>
+            <Sparkles size={18} aria-hidden="true" /> {t(error ? 'Retry analysis' : 'Analyze Product')}
+          </button>
+        )}
         {loading && <button type="button" className="button secondary" onClick={() => {
           activeRequest.current?.abort();
           activeRequest.current = undefined;
           setLoading(false);
         }}>{t("Cancel")}</button>}
       </div>
+      {scannerPage && !files.length && <p id={checkHelperId} className="muted capture-status">{t("Add a photo first. The button turns green when you're ready.")}</p>}
       <p className="muted capture-status" role="status">{t(!online ? 'Internet is required for new analysis.' : dirty ? 'Save changes to the draft before analysis.' : loading ? 'Checking photos and reading the label…' : result ? 'Label check complete.' : '')}</p>
       {files.length > maxPhotos && <p className="upload-errors">{t("Remove")} {files.length - maxPhotos} or more photos before analyzing.</p>}
       {error && <div className="upload-errors" role="alert">
         <p>{t(error)}{retryUntil ? ' Retry is temporarily disabled.' : ''}</p>
         {reference && <p className="mt-1 text-sm">Worker log reference {reference}</p>}
       </div>}
+      {scannerPage && <>
+        <p className="privacy-note scanner-privacy-note"><ShieldCheck size={18} aria-hidden="true" /> {t('Photos are sent to Google Gemini for analysis. Google may use free-tier submissions to improve its products. Your health profiles are never sent.')}</p>
+        <details className="scanner-privacy-details">
+          <summary>{t('Details')}</summary>
+          <p className="muted mt-1">{t(fullPrivacy)}</p>
+        </details>
+      </>}
+      </>}
       {effectiveResult?.status === 'success' && (!effectiveResult.readings.some((r) => r.field === 'product_name') || !effectiveResult.readings.some((r) => r.field === 'package_weight')) && (
         <details className="comparison-original mt-3">
           <summary>Missing product name or pack weight? Add details (unverified)</summary>
@@ -148,7 +180,7 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
         </details>
       )}
       {effectiveResult?.status === 'success' && scanAction?.(effectiveResult, files, files.length || draft?.photoCount || 1)}
-      {effectiveResult && <AnalysisResult result={effectiveResult} photoCount={files.length || draft?.photoCount || 1}
+      {effectiveResult && <AnalysisResult result={effectiveResult} photoCount={files.length || draft?.photoCount || 1} imageUrl={scannerPage ? (productImageUrl || undefined) : undefined}
         onConfirm={async (merged) => {
           // For drafts, the merged record is only adopted after IndexedDB commits,
           // so reopening the draft can never resurrect the separate-photo result.
@@ -161,6 +193,11 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
         }} />}
       {effectiveResult?.status === 'success' && <ClaimVerification scan={effectiveResult} files={files} />}
       {effectiveResult?.status === 'success' && afterResult?.(effectiveResult, files, files.length || draft?.photoCount || 1)}
+      {scannerPage && effectiveResult?.status === 'success' && resultActions && (
+        <div className="scanner-action-bar" role="group" aria-label={t('Save, compare and ask')}>
+          {resultActions(effectiveResult, files, files.length || draft?.photoCount || 1)}
+        </div>
+      )}
     </div>
   );
 }

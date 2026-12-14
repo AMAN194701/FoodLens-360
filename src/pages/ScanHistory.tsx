@@ -1,7 +1,9 @@
 import { useLanguage } from '../features/i18n/LanguageProvider';
 import { AskCoach } from '../features/coach/handoff';
 import {useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link, useNavigate} from 'react-router-dom';
+import {PendingScans} from '../features/offline/PendingScans';
+import type {ScanDraft} from '../features/offline/drafts';
 import { History } from 'lucide-react';
 import { EmptyState, PageHeading, Panel } from '../components/ui';
 import {useAuth} from '../features/cloud/AuthProvider';
@@ -23,7 +25,13 @@ export function ScanHistory() {
   const [confirm,setConfirm]=useState('');
   const [message,setMessage]=useState('');
   const {products,change}=useComparison();
+  const navigate=useNavigate();
   const selected=entries.find(({id})=>id===opened);
+  function openDraft(draft?:ScanDraft) {
+    if (!draft) return;
+    try { sessionStorage.setItem('foodlens.open-draft.v1', JSON.stringify({owner:draft.owner,id:draft.id})); } catch { /* navigation still opens a fresh scanner */ }
+    navigate('/scanner');
+  }
   function remove(id:string) {
     const next=id==='all'?[]:entries.filter((entry)=>entry.id!==id);
     try {localStorage.setItem(key,JSON.stringify({version:1,entries:next}));setEntries(next);setConfirm('');}
@@ -78,5 +86,8 @@ export function ScanHistory() {
     </Panel>:<div key={selected.id}><AnalysisResult result={selected.product.result} photoCount={selected.product.photoCount}/>
       <div className="mt-3"><AskCoach attachment={{ product: selected.product }}>Ask the Nutrition Coach</AskCoach></div>
       <ClaimVerification scan={selected.product.result} files={[]}/></div>)}
+    <Panel className="comparison-panel">
+      <PendingScans owner={owner} files={[]} onOpen={openDraft} refresh={0} />
+    </Panel>
   </>;
 }

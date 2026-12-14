@@ -113,9 +113,9 @@ export function Layout() {
         </header>
         <main id="main" ref={mainRef} tabIndex={-1} className="content"><div className="content-inner">
           <div className="locale-tools">
-            <Select aria-label={t('Language')} value={language} onChange={(event)=>select(languageFrom(event.target.value))}>
+            {location.pathname !== '/scanner' && <Select aria-label={t('Language')} value={language} onChange={(event)=>select(languageFrom(event.target.value))}>
               {Object.entries(languages).map(([key,name])=><option key={key} value={key} lang={key}>{name}</option>)}
-            </Select>
+            </Select>}
             <PwaControls />
           </div>
           {language!=='en' && <p className="muted text-sm mb-3">{t('Translations are a preview. Some explanations are shown in English. Original package text is unchanged.')}</p>}

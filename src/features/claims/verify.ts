@@ -19,11 +19,11 @@ export const outcomes = {
   'no-rule': 'No verified rule available',
 };
 type Status = keyof typeof outcomes;
-type Category = Rule['category'] | 'rda' | 'composition' | 'health' | 'clinical' | 'certification' | 'promotional' | 'unclassified';
+type Category = Rule['category'] | 'rda' | 'composition' | 'health' | 'clinical' | 'certification' | 'promotional' | 'disclaimer' | 'unclassified';
 export const categoryNames: Record<Category, string> = {
   content: 'Nutrient content', absence: 'Nutrient absence', 'non-addition': 'Non-addition', comparative: 'Comparative',
   rda: 'Daily requirement (%RDA)', composition: 'Ingredients and composition', health: 'Health and nutrient-function',
-  clinical: 'Clinical evidence', certification: 'Certification', promotional: 'General promotion', unclassified: 'Unclassified',
+  clinical: 'Clinical evidence', certification: 'Certification', promotional: 'General promotion', disclaimer: 'Package disclaimer', unclassified: 'Unclassified',
 };
 const basisNames: Record<Basis, string> = {
   hundred_g: 'per 100 g', hundred_ml: 'per 100 mL', hundred_kcal: 'per 100 kcal', serving: 'per serving', energy_percent: 'of energy',
@@ -68,7 +68,9 @@ export function classifyClaims(readings: Reading[]): Claim[] {
     let type = rule?.id ?? 'unclassified';
     let subject: string | undefined;
     if (!rule) {
-      if (/\b(?:clinically (?:proven|tested|studied)|clinical (?:study|trial|evidence))\b/.test(text)) category = 'clinical';
+      const knownSubject = text === 'no palm oil' || /^no (?:artificial|synthetic) colou?rs?$/.test(text) || text === 'no preservatives' || /\bgluten free\b/.test(text);
+      if (!knownSubject && !nutrient && /\b(?:does not contain|do not contain|not contain|contains no|named after|brand name)\b/.test(text)) category = 'disclaimer';
+      else if (/\b(?:clinically (?:proven|tested|studied)|clinical (?:study|trial|evidence))\b/.test(text)) category = 'clinical';
       else if (/\brda\b|\brecommended dietary allowance\b|\bdaily requirement\b/.test(text)) category = 'rda';
       else if (/\b(less|reduced|lower|more|higher|increased|twice|double|times|as much)\b/.test(text) && nutrient) category = 'comparative';
       else if (/\b(organic|vegan|certified|jaivik bharat|halal|kosher)\b/.test(text)) category = 'certification';
@@ -421,6 +423,9 @@ function assessRdaClaim(scan: SuccessfulScan, claim: Claim): Assessment {
 function labelLimits(scan: SuccessfulScan, claim: Claim): Assessment {
   const base = {claim,checks:[],evidence:[]};
   const text = phrase([claim.wording,...claim.qualifiers].join(' '));
+  if (claim.category === 'disclaimer') {
+    return { ...base, status: 'no-rule', verdict: 'This is a package disclaimer rather than a measurable nutrition or health claim.' };
+  }
   if (claim.category === 'promotional') {
     return { ...base, status: 'no-rule', verdict: 'This is a general promotional slogan rather than a measurable nutritional or clinical claim.' };
   }
