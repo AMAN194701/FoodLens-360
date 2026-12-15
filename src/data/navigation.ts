@@ -5,5 +5,5 @@ export const navigation = [
   { to: '/scanner', label: 'Food Scanner', icon: ScanLine },
   { to: '/comparison', label: 'Product Comparison', icon: Scale },
   { to: '/coach', label: 'AI Nutrition Coach', icon: Sparkles },
-  { to: '/profile', label: 'User Profile', icon: UserRound },
+  { to: '/profile', label: 'Household Profiles', icon: UserRound },
 ] as const;

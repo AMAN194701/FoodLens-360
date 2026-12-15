@@ -8,6 +8,8 @@ import { productIdentity } from '../features/comparison/compare';
 import { useComparison } from '../features/comparison/ComparisonProvider';
 import type { ComparisonProduct } from '../features/comparison/store';
 import { useLanguage } from '../features/i18n/LanguageProvider';
+import { languages, languageFrom } from '../features/i18n/locale';
+import { Select } from '../components/Select';
 import { useConnectivity } from '../features/offline/connectivity';
 import { useProfiles } from '../features/profiles/ProfileProvider';
 import { useCoachHandoff } from '../features/coach/handoff';
@@ -26,7 +28,7 @@ import type { PlannedMeal, PlannerIntake, ReviewReason } from '../../shared/plan
 import { deduplicatePackagedPool, isPackagedFoodSafe, replaceMealInPlan } from '../../shared/planner-engine';
 
 export function Coach() {
-  const { t: uiText } = useLanguage();
+  const { t: uiText, language, select } = useLanguage();
   const { owner } = useAuth();
   const online = useConnectivity();
   const { activeProfile } = useProfiles();
@@ -161,9 +163,14 @@ export function Coach() {
   return (
     <>
       <PageHeading
-        title={uiText('FoodLens AI Coach')}
+        icon={Sparkles}
+        label="AI Nutrition Coach"
+        title={uiText('A meal plan made for you')}
         actions={
           <div className="flex flex-wrap gap-2 no-print">
+            <Select aria-label={uiText('Language')} value={language} onChange={(event) => select(languageFrom(event.target.value))}>
+              {Object.entries(languages).map(([key,name]) => <option key={key} value={key} lang={key}>{name}</option>)}
+            </Select>
             {mode === 'planner' && (
               <button type="button" className="button secondary" onClick={() => { setNotice(''); setMode('questionnaire'); }}>
                 <Plus size={16} aria-hidden="true" /> {uiText('New meal plan')}
@@ -172,7 +179,7 @@ export function Coach() {
           </div>
         }
       >
-        {uiText('Personalized nutrition & meal planner shaped around your goals, lifestyle, food availability, and budget.')}
+        {uiText('Based on your goals, food and budget.')}
       </PageHeading>
 
       {attachment.product && attachedInfo && (

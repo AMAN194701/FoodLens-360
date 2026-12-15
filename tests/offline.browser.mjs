@@ -64,7 +64,7 @@ try {
   assert.ok(paths.includes('/index.html'));
   assert.ok(paths.every((path)=>!path.includes('optimizer.worker')));
   assert.ok(paths.every((path)=>!path.startsWith('/api/')));
-  const locale=page.locator('.locale-tools select');
+  const locale=page.locator('.page-header-actions select, .locale-tools select');
   const localeStart=performance.now();
   await locale.selectOption('hi');
   await page.getByRole('navigation',{name:'मुख्य नेविगेशन'}).getByRole('link',{name:'खाद्य स्कैनर'}).waitFor();
@@ -96,7 +96,7 @@ try {
   await personalWarnings.getByRole('heading',{name:'Direct matches in declared allergens'}).waitFor();
   assert.match(await personalWarnings.innerText(),/Milk · દૂધ/);
   await page.getByRole('heading',{name:'Marketing Claim Verification'}).waitFor();
-  for(const [route,title] of [['/comparison','Product Comparison'],['/coach','FoodLens AI Coach']]){
+  for(const [route,title] of [['/comparison','Which one is better?'],['/coach','A meal plan made for you']]){
     await page.goto(base+route);
     await page.getByRole('heading',{name:title,exact:true}).waitFor();
   }

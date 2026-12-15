@@ -1,7 +1,9 @@
 import { useLanguage } from '../features/i18n/LanguageProvider';
+import { languages, languageFrom } from '../features/i18n/locale';
+import { Select } from '../components/Select';
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { CircleUserRound, Lock, Plus, Users } from 'lucide-react';
+import { CircleUserRound, Lock, Plus, UserRound, Users } from 'lucide-react';
 import { EmptyState, IconTile, PageHeading, Panel, StatusPill } from '../components/ui';
 import { ProfileAvatar } from '../features/profiles/ProfileAvatar';
 import { resizeProfilePicture } from '../features/profiles/profile-picture';
@@ -12,7 +14,7 @@ import { allergyLabels, customLimit, goalLabels, nameLimit } from '../features/p
 import type { Allergy, Goal, NutritionProfile, ProfileDraft } from '../features/profiles/profiles';
 
 export function Profile() {
-  const {t:uiText}=useLanguage();
+  const {t:uiText, language, select}=useLanguage();
   const { store, storageUnavailable, choose, remove } = useProfiles();
   const [editor, setEditor] = useState<{ mode: 'create' } | { mode: 'edit'; id: string }>();
   const [message, setMessage] = useState('');
@@ -21,14 +23,21 @@ export function Profile() {
   return (
     <>
       <PageHeading
-        title={uiText("Household profiles")}
-        actions={(store.profiles.length > 0 || editor) ? (
-          <button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}>
-            <Plus size={17} aria-hidden="true" /> {uiText("Add Profile")}
-          </button>
-        ) : undefined}
+        icon={UserRound}
+        label="Household Profiles"
+        title={uiText("Who are you checking food for?")}
+        actions={<>
+          <Select aria-label={uiText("Language")} value={language} onChange={(event) => select(languageFrom(event.target.value))}>
+            {Object.entries(languages).map(([key,name]) => <option key={key} value={key} lang={key}>{name}</option>)}
+          </Select>
+          {(store.profiles.length > 0 || editor) && (
+            <button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}>
+              <Plus size={17} aria-hidden="true" /> {uiText("Add person")}
+            </button>
+          )}
+        </>}
       >
-        {uiText("Keep separate nutrition goals and allergies for each person.")}
+        {uiText("Add each person once. Their goals and allergies change the answers you get.")}
       </PageHeading>
       <div className="household-toolbar">
         {store.profiles.length > 0 && <ProfileSelector />}
@@ -40,7 +49,7 @@ export function Profile() {
           icon={Users}
           title="No household profiles yet"
           description="Add a profile to personalize Match Scores and highlight allergen conflicts on every scan."
-          actions={<button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}><Plus size={17} aria-hidden="true" /> {uiText("Add Profile")}</button>}
+          actions={<button type="button" className="button primary" onClick={() => { setEditor({ mode: 'create' }); setMessage(''); }}><Plus size={17} aria-hidden="true" /> {uiText("Add person")}</button>}
         />
       )}
       <p className="muted" role="status">{message}</p>

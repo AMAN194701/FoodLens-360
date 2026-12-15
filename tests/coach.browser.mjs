@@ -44,7 +44,7 @@ try {
   await desktop.getByRole('button', { name: 'Check this food' }).click();
   await desktop.getByRole('button', { name: 'Ask the Nutrition Coach' }).click();
 
-  await desktop.getByRole('heading', { name: 'FoodLens AI Coach' }).waitFor();
+  await desktop.getByRole('heading', { name: 'A meal plan made for you' }).waitFor();
   await desktop.getByRole('region', { name: 'Attached FoodLens product' }).getByText(/Fixture browser biscuit/).waitFor();
 
   // 2. Verify keyboard numeric editing and complete the 3-step interactive questionnaire without transmitting data by default
@@ -118,7 +118,7 @@ try {
   assert.ok(enPdfBytes.subarray(0, 8).toString('latin1').startsWith('%PDF-1.4'));
 
   // Switch to Gujarati: existing plan translates cleanly with zero API requests, and Gujarati PDF downloads
-  await desktop.locator('.locale-tools select').selectOption('gu');
+  await desktop.locator('.page-header-actions select').selectOption('gu');
   await desktop.getByRole('heading', { name: 'બુધવાર', exact: true }).waitFor();
   assert.equal(plannerRequests, 0);
   const [guDownload] = await Promise.all([
@@ -130,7 +130,7 @@ try {
   assert.ok(guPdfBytes.subarray(0, 8).toString('latin1').startsWith('%PDF-1.4'));
 
   // Switch to Hindi: existing plan translates cleanly with zero API requests, and Hindi PDF downloads
-  await desktop.locator('.locale-tools select').selectOption('hi');
+  await desktop.locator('.page-header-actions select').selectOption('hi');
   await desktop.getByRole('heading', { name: 'बुधवार', exact: true }).waitFor();
   assert.equal(plannerRequests, 0);
   const [hiDownload] = await Promise.all([
@@ -141,7 +141,7 @@ try {
   const hiPdfBytes = fs.readFileSync(await hiDownload.path());
   assert.ok(hiPdfBytes.subarray(0, 8).toString('latin1').startsWith('%PDF-1.4'));
 
-  await desktop.locator('.locale-tools select').selectOption('en');
+  await desktop.locator('.page-header-actions select').selectOption('en');
 
   await desktop.getByRole('checkbox', { name: 'Meals feel too expensive' }).check();
   await desktop.getByRole('button', { name: 'Adjust Planner' }).click();
@@ -158,8 +158,8 @@ try {
   // 5. Verify mobile dark layout and EN/GU localization across 3 steps
   const mobile = await browser.newPage({ viewport: { width: 375, height: 720 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
   await mobile.goto(base + '/coach');
-  await mobile.getByRole('heading', { name: 'FoodLens AI Coach' }).waitFor();
-  await mobile.locator('.locale-tools select').selectOption('gu');
+  await mobile.getByRole('heading', { name: 'A meal plan made for you' }).waitFor();
+  await mobile.locator('.page-header-actions select').selectOption('gu');
   await mobile.getByRole('button', { name: 'આગળ વધો' }).waitFor();
   await mobile.getByRole('button', { name: 'આગળ વધો' }).click();
   await mobile.getByRole('button', { name: 'આગળ વધો' }).click();

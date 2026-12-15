@@ -1,4 +1,5 @@
 import { useLanguage } from '../features/i18n/LanguageProvider';
+import { languages, languageFrom } from '../features/i18n/locale';
 import { HistoryAction } from '../features/cloud/HistoryActions';
 import { useAuth } from '../features/cloud/AuthProvider';
 import { comparisonBasisKey } from '../features/cloud/datasets';
@@ -28,7 +29,7 @@ type Editor = { replace?: string };
 const money = (value: number, currency: Currency) => new Intl.NumberFormat('en', { style:'currency',currency }).format(value);
 
 export function Comparison() {
-  const {t:uiText}=useLanguage();
+  const {t:uiText, language, select}=useLanguage();
   const { products, change, storageUnavailable } = useComparison();
   const { activeProfile } = useProfiles();
   const [editor,setEditor] = useState<Editor>();
@@ -42,15 +43,20 @@ export function Comparison() {
 
   return <>
     <PageHeading
-      title={uiText("Product Comparison")}
+      icon={Scale}
+      label="Product Comparison"
+      title={uiText("Which one is better?")}
       actions={<>
+        <Select aria-label={uiText("Language")} value={language} onChange={(event) => select(languageFrom(event.target.value))}>
+          {Object.entries(languages).map(([key,name]) => <option key={key} value={key} lang={key}>{name}</option>)}
+        </Select>
         <button className="button primary" type="button" disabled={!!editor || products.length >= maxProducts} onClick={() => setEditor({})}>
           <Plus size={18} aria-hidden="true" /> Add product
         </button>
         {!!products.length && <button className="button secondary" type="button" onClick={() => { change({type:'clear'}); setEditor(undefined); setEditingPrice(undefined); }}>{uiText("Clear comparison")}</button>}
       </>}
     >
-      {uiText("Compare nutrition, ingredients, safety alerts, and price across up to four packaged products.")}
+      {uiText("Put up to four packets side by side.")}
     </PageHeading>
     <Panel className="comparison-panel">
       <div className="comparison-toolbar">

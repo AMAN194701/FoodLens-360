@@ -29,7 +29,7 @@ try {
   assert.equal(await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Smart Grocery Basket' }).count(), 0);
 
   await page.goto(base + '/scanner');
-  await page.getByRole('heading', { name: 'Food Scanner' }).waitFor();
+  await page.getByRole('heading', { name: 'Is this food good for you?' }).waitFor();
   assert.equal(await page.getByRole('button', { name: /basket/i }).count(), 0);
 
   console.log('Chrome verified Smart Grocery Basket route, navigation, home card and scanner actions are fully retired.');
