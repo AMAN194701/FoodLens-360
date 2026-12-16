@@ -31,9 +31,10 @@ export function NutritionAtGlance({ result }: { result: LabelResult }) {
   const byId = (id: string) => entries.find((entry) => entry.id === id);
   const sugar = byId('added_sugars') ?? byId('sugars');
   const sugarLabel = byId('added_sugars') ? 'Added sugar' : 'Total sugar';
+  const teaspoons = result.source === 'manual' && sugar?.operator !== '=' ? null : sugarTeaspoons(sugar);
   const tiles: { label: string; entry?: DisplayNutrient; sub?: string | null }[] = [
     { label: 'Energy', entry: byId('energy') },
-    { label: sugarLabel, entry: sugar, sub: sugarTeaspoons(sugar) },
+    { label: sugarLabel, entry: sugar, sub: teaspoons },
     { label: 'Protein', entry: byId('protein') },
     { label: 'Total fat', entry: byId('fat') },
     { label: 'Saturated fat', entry: byId('saturated_fat') },
@@ -74,10 +75,10 @@ export function NutritionAtGlance({ result }: { result: LabelResult }) {
               );
             })}
           </div>
-          {sugar && sugarTeaspoons(sugar) && <p className="muted text-sm mt-2">{uiText('Sugar teaspoons are approximate: 1 teaspoon of sugar ≈ 4 g.')}</p>}
+          {teaspoons && <p className="muted text-sm mt-2">{uiText('Sugar teaspoons are approximate: 1 teaspoon of sugar ≈ 4 g.')}</p>}
         </>
       ) : (
-        <p className="muted mt-2">No readable amounts for these nutrients in this scan. See Nutrition details below.</p>
+        <p className="muted mt-2">{result.source === 'manual' ? uiText('Not available') : 'No readable amounts for these nutrients in this scan. See Nutrition details below.'}</p>
       )}
     </section>
   );

@@ -351,7 +351,7 @@ export function analyzeManualLabel(input: unknown): ManualAnalysis | undefined {
       const sodium = saltToSodiumMg(entry.value);
       const bound = entry.operator === '=' ? '' : entry.operator;
       const converted = enteredNutrient('Sodium', `${bound}${sodium}`, 'mg', manualBases[basis]);
-      if (converted) usable.push({ ...converted, evidence: entry.evidence });
+      if (converted) usable.push({ ...converted, evidence: entry.evidence, derivedFrom: 'entered_salt' });
     }
   }
   return { status: 'success', source: 'manual', issues: [], readings, conflicts: [], ...resolveNutrientConflicts(usable),

@@ -27,7 +27,7 @@ export function ProfileLabelCheck({ result, scan }: { result: LabelResult; limit
       {scan && manual.length > 0 && <div className="mt-2"><AskCoach attachment={{
         product: { id: 'current-scan', result: scan, photoCount: 1 }, corrections: manual,
       }}>Ask about the corrected score</AskCoach></div>}
-      {notes.goals.length > 0 && (
+      {result.source !== 'manual' && notes.goals.length > 0 && (
         <ul className="mt-2 space-y-1">{notes.goals.map(({ title, text }) => (
           <li key={title}><strong>{title}:</strong> {text}</li>
         ))}</ul>

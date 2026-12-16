@@ -6,6 +6,7 @@ import { ingredientInsights } from '../shared/ingredient-intelligence.ts';
 import { calculatePortion } from '../src/features/nutrition/portion.ts';
 import { matchProfileAllergens } from '../src/features/profiles/allergen-match.ts';
 import { manualAllergyMessage, manualWarnings } from '../src/features/scanner/manual-label.ts';
+import { labelMatch } from '../src/features/profiles/manual-score.ts';
 
 const label = (patch = {}) => ({
   name: '', category: '', basis: 'hundred_g', ingredients: '', statementRead: null,
@@ -103,4 +104,16 @@ test('manual allergy wording distinguishes unanswered, empty, and nonmatching en
   assert.equal(verify({ statementRead: false, contains: ['Milk'] }), 'Not verified. Check the pack.');
   assert.equal(verify({ statementRead: true, mayContain: ['Soy'] }), 'No match with what you entered. Always check the pack.');
   assert.equal(verify({ statementRead: true, contains: ['Milk'] }), undefined);
+});
+
+test('manual score is provisional and a missing criterion cannot improve it', () => {
+  const nutrients = [row('Protein', '20', 'g'), row('Fibre', '5', 'g'), row('Sodium', '100', 'mg'),
+    row('Saturated fat', '1', 'g'), row('Added sugars', '4', 'g')];
+  const complete = analyzeManualLabel(label({ nutrients }));
+  const scored = labelMatch(complete, ['balanced']);
+  assert.equal(scored.status, 'scored');
+  assert.equal(scored.provisional, true);
+  const missing = analyzeManualLabel(label({ nutrients: nutrients.slice(0, -1) }));
+  assert.equal(labelMatch(missing, ['balanced']).status, 'insufficient');
+  assert.equal(labelMatch(complete, ['micronutrients']).score, null);
 });

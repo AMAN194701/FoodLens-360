@@ -13,7 +13,7 @@ const sectionNames = {
   precautionary: 'cross-contact statement',
 };
 
-export function PersonalAllergenAlerts({ result, allergies, limited, catalogue = false }: { result: Result; allergies: Allergy[]; limited: boolean; catalogue?: boolean }) {
+export function PersonalAllergenAlerts({ result, allergies, limited, catalogue = false, manual = false }: { result: Result; allergies: Allergy[]; limited: boolean; catalogue?: boolean; manual?: boolean }) {
   const {t:uiText}=useLanguage();
   const flagged = result.declared.length || result.ingredients.length || result.precautionary.length || result.uncertain.length || result.absenceClaims.length;
   const incomplete = limited || result.incomplete || result.missing.length > 0 || result.uncertain.length > 0;
@@ -32,13 +32,13 @@ export function PersonalAllergenAlerts({ result, allergies, limited, catalogue =
         <AllergenGroup catalogue={catalogue} title={uiText("Printed absence claims need verification")} matches={result.absenceClaims} />
         {!!result.unresolved.length && <details className="analysis-reading muted">
           <summary>{uiText("Unassessed label wording")}</summary>
-          {result.unresolved.map(({photo,evidence}) => <p key={`${photo}:${evidence}`}>{!catalogue && `Photo ${photo} · `}{evidence}</p>)}
+          {result.unresolved.map(({photo,evidence}) => <p key={`${photo}:${evidence}`}>{!catalogue && `${photo === undefined ? uiText('Entered by you') : `Photo ${photo}`} · `}{evidence}</p>)}
         </details>}
-        {!flagged && !incomplete && <p className="mt-2">{uiText("No matching words were found in the text we could read.")}</p>}
-        {result.missing.length > 0 && (
+        {!manual && !flagged && !incomplete && <p className="mt-2">{uiText("No matching words were found in the text we could read.")}</p>}
+        {!manual && result.missing.length > 0 && (
           <p className="mt-2"><strong>{catalogue ? 'Not available from the catalogue:' : 'Not available from the scan:'}</strong> {result.missing.map((channel) => sectionNames[channel]).join(', ')}.</p>
         )}
-        {incomplete && (
+        {!manual && incomplete && (
           <p className="mt-2"><strong>{uiText("Allergy information is incomplete or unclear.")}</strong> {uiText("Check the original package.")}</p>
         )}
       </div>
@@ -61,8 +61,8 @@ function AllergenGroup({ title, matches, direct = false, catalogue }: { title: s
             <li key={allergy}>
               <strong>{t(allergyLabels[allergy])}</strong> · {terms.join(', ')}
               <details className="analysis-reading muted">
-                <summary>{catalogue ? 'Catalogue evidence' : `Label evidence · ${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}`}</summary>
-                {sources.map(({ photo, evidence }) => <p key={`${photo}:${evidence}`}>{!catalogue && `Photo ${photo} · `}{evidence}</p>)}
+                <summary>{catalogue ? 'Catalogue evidence' : photos.length ? `Label evidence · ${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}` : t('Entered by you')}</summary>
+                {sources.map(({ photo, evidence }) => <p key={`${photo}:${evidence}`}>{!catalogue && `${photo === undefined ? t('Entered by you') : `Photo ${photo}`} · `}{evidence}</p>)}
               </details>
             </li>
           );

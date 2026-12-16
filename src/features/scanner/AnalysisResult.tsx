@@ -21,6 +21,7 @@ import { ProfileLabelCheck } from '../profiles/ProfileLabelCheck';
 import { matchAllLabelAllergens } from '../profiles/allergen-match';
 import { allergyLabels } from '../profiles/profiles';
 import { classifyWarning } from '../../../shared/warnings';
+import { manualWarnings } from './manual-label';
 
 type Field = Reading['field'];
 
@@ -84,7 +85,12 @@ export function AnalysisResult({ result, photoCount, onConfirm, imageUrl, includ
       {shown.status === 'success' ? (
         <>
           <h2>{uiText("Label analysis")}</h2>
-          <p className="muted mt-2">Read from your package photos.</p>
+          {shown.source === 'manual' ? <>
+            <p className="muted mt-2">{uiText('Manual entry')} · {uiText('Entered by you')}</p>
+            {!!manualWarnings(shown).length && <ul className="upload-errors mt-2" role="status">
+              {manualWarnings(shown).map((warning) => <li key={warning}>{uiText(warning)}</li>)}
+            </ul>}
+          </> : <p className="muted mt-2">Read from your package photos.</p>}
           {shown.userConfirmed && <p className="muted mt-1" role="status">{uiText("You confirmed these photos show the same package. Details from every photo are combined into one analysis below; open a reading to see its source photo.")}</p>}
           {photoCount > 1 && !shown.userConfirmed && <p className="muted mt-1">Details from matching photos are shown together. Open a reading to see its source.</p>}
           <ResultSections result={shown} scan={shown} order={shown.summaryOrder} limited={shown.issues.length > 0} imageUrl={imageUrl} includeClaims={includeClaims} files={files} />
@@ -139,16 +145,25 @@ function ResultSections({ result, order, limited, scan, imageUrl, includeClaims 
   const choice = menu.find(({ id }) => id === selectedCategory) ?? menu[0];
   const selected = cards.find(({ category }) => category === choice?.id);
   const facts = factGroups.find(({ id }) => id === choice?.id);
+  const manual = result.source === 'manual' ? result.manual : undefined;
   return (
     <>
+      {manual && <ResultSafety result={result} limited={limited} />}
       <ProductSummary result={result} order={order} imageUrl={imageUrl} />
       <ProfileLabelCheck result={result} limited={limited} scan={scan} />
-      <ResultSafety result={result} limited={limited} />
+      {!manual && <ResultSafety result={result} limited={limited} />}
       <NutritionAtGlance result={result} />
+      {manual && manual.nutrients.length > 0 && <ResultCollapsible title={uiText('Amounts you entered')} summary={uiText('Entered by you')}>
+        <dl>{manual.nutrients.map(({ name, amount, unit, unsure }, index) => (
+          <div className="analysis-row" key={index}><dt>{uiText(name)}</dt>
+            <dd>{amount && <span>{amount} {unit}</span>}{unsure && <span className="muted">{amount ? ' · ' : ''}{uiText('Not sure')}</span>}</dd>
+          </div>
+        ))}</dl>
+      </ResultCollapsible>}
       <section className="analysis-group" aria-label={uiText("Nutrition")}>
         <ResultCollapsible title="Nutrition details" summary={uiText('Energy, macronutrients, minerals and more')}>
         {!result.nutrients.some(({ value }) => value !== null) && !result.nutrientConflicts.length && (
-          <p className="muted mt-2">We couldn’t read the nutrition amounts. Try a clear, close-up photo of the whole nutrition label, including the headings.</p>
+          <p className="muted mt-2">{manual ? uiText('No nutrient amounts entered') : 'We couldn’t read the nutrition amounts. Try a clear, close-up photo of the whole nutrition label, including the headings.'}</p>
         )}
         {options.length > 1 && serving && (
           <div className="nutrition-options">
@@ -198,7 +213,7 @@ function ResultSections({ result, order, limited, scan, imageUrl, includeClaims 
               {selected.conflicts.map(({ sources }, index) => (
                 <details key={index} className="analysis-reading nutrient-conflict">
                   <summary>{sources[0] && (sources[0].normalizedName ?? cleanNutrientName(sources[0].originalName))} · Readings disagree</summary>
-                  {sources.map((source, sourceIndex) => <p key={sourceIndex}>Photo {source.photo} · {source.evidence}</p>)}
+                  {sources.map((source, sourceIndex) => <p key={sourceIndex}>{source.photo === undefined ? uiText('Entered by you') : `Photo ${source.photo}`} · {source.evidence}</p>)}
                 </details>
               ))}
             </>
@@ -208,7 +223,7 @@ function ResultSections({ result, order, limited, scan, imageUrl, includeClaims 
         </DetailPanels>}
         </ResultCollapsible>
       </section>
-      <IngredientIntelligence readings={result.readings} />
+      <IngredientIntelligence readings={result.readings} manual={!!manual} />
       {includeClaims && scan && <ClaimVerification scan={scan} files={files ?? []} />}
     </>
   );
@@ -233,7 +248,7 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
             <dt>{uiText(fieldLabels[field])}</dt>
             <dd>
               {!readings.length && !conflicts.length && <p className="muted">
-                {field === 'declared_allergens'
+                {result.source === 'manual' ? uiText('Not verified. Check the pack.') : field === 'declared_allergens'
                   ? (allAllergens.ingredients.length
                     ? `No separate allergen box was read. Found in ingredients: ${allAllergens.ingredients.map(({ allergy }) => uiText(allergyLabels[allergy])).join(', ')}. Check the original package.`
                     : hasIngredientList && !allAllergens.incomplete
@@ -253,7 +268,7 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
               {conflicts.map(({ basis, unit, sources }) => (
                 <details key={`${basis}:${unit}`} className="muted analysis-reading">
                   <summary>Conflicting label readings · Review original</summary>
-                  {sources.map((source, index) => <p key={index}>Photo {source.photo} · {source.evidence}</p>)}
+                  {sources.map((source, index) => <p key={index}>{source.photo === undefined ? uiText('Entered by you') : `Photo ${source.photo}`} · {source.evidence}</p>)}
                 </details>
               ))}
             </dd>
@@ -281,6 +296,7 @@ function NutrientReading({ entry }: { entry: DisplayNutrient }) {
           </div>
         )}
         {rda && <p className="muted">{rda.printedValue}{rda.printedValue.includes('%') ? '' : '%'} · {rda.heading}</p>}
+        {entry.derivedFrom === 'entered_salt' && <p className="muted">{uiText('Sodium shown from the salt you entered')}</p>}
         <Evidence sources={entry.sources} />
         <details className="muted nutrient-info">
           <summary><Info size={14} aria-hidden="true" /> {uiText("About this nutrient")}</summary>
@@ -294,11 +310,12 @@ function NutrientReading({ entry }: { entry: DisplayNutrient }) {
 }
 
 function Evidence({ sources }: { sources: { photo?: number; evidence: string }[] }) {
+  const {t}=useLanguage();
   const photos = [...new Set(sources.map(({ photo }) => photo))].filter((photo) => photo !== undefined).sort((left, right) => left - right);
   return (
     <details className="muted">
-      <summary>Label evidence · {photos.length === 1 ? 'Photo' : 'Photos'} {photos.join(', ')}</summary>
-      {sources.map(({ photo, evidence }, index) => <p key={index}>Photo {photo} · {evidence}</p>)}
+      <summary>{photos.length ? `Label evidence · ${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}` : t('Entered by you')}</summary>
+      {sources.map(({ photo, evidence }, index) => <p key={index}>{photo === undefined ? t('Entered by you') : `Photo ${photo}`} · {evidence}</p>)}
     </details>
   );
 }

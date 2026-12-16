@@ -8,7 +8,7 @@ import { ResultCollapsible } from './ResultCollapsible';
 
 const additiveCategory = /additiv|colou?r|preservative|antioxidant|emulsifier|stabil|thickener|gelling|acidity|raising|humectant|sweetener|flavours?|flavors?|sequestrant|firming|glazing|leavening|bulking/i;
 
-export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
+export function IngredientIntelligence({ readings, manual = false }: { readings: Reading[]; manual?: boolean }) {
   const {t:uiText}=useLanguage();
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<string>();
@@ -22,10 +22,10 @@ export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
   const additives = ingredients.filter(isAdditive);
   const summary = ingredients.length
     ? `${mains.length === 1 ? uiText('{count} main ingredient', { count: mains.length }) : uiText('{count} main ingredients', { count: mains.length })} · ${additives.length === 1 ? uiText('{count} additive', { count: additives.length }) : uiText('{count} additives', { count: additives.length })}`
-    : uiText('No readable ingredients');
+    : uiText(manual ? 'No ingredients entered' : 'No readable ingredients');
   return (
     <ResultCollapsible title="Ingredient Intelligence" summary={summary}>
-      {!ingredients.length ? <p className="muted mt-1">No readable ingredients or additives. Add a clear photo of the ingredient list.</p> : (
+      {!ingredients.length ? <p className="muted mt-1">{manual ? uiText('No ingredients entered') : 'No readable ingredients or additives. Add a clear photo of the ingredient list.'}</p> : (
         <>
           <p className="muted mt-1">See what each ingredient does and what the label can tell you about it.</p>
           {!showAll && (
@@ -73,6 +73,7 @@ export function IngredientIntelligence({ readings }: { readings: Reading[] }) {
 }
 
 function IngredientDetail({ entry: { printed, info, sources } }: { entry: ReturnType<typeof ingredientInsights>[number] }) {
+  const {t}=useLanguage();
   return <>
     <h4>{info?.name ?? printed}</h4>
     {info ? <>
@@ -90,7 +91,7 @@ function IngredientDetail({ entry: { printed, info, sources } }: { entry: Return
     </> : <p className="muted mt-2">Identification unresolved for this declaration. The original label text is shown above.</p>}
     <details className="analysis-reading muted mt-2">
       <summary>Label evidence</summary>
-      {sources.map(({ photo, evidence }) => <p key={`${photo}:${evidence}`}>Photo {photo} · {evidence}</p>)}
+      {sources.map(({ photo, evidence }) => <p key={`${photo}:${evidence}`}>{photo === undefined ? t('Entered by you') : `Photo ${photo}`} · {evidence}</p>)}
     </details>
   </>;
 }

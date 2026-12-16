@@ -23,6 +23,7 @@ export type Nutrient = {
   basis: string;
   photo?: number;
   evidence: string;
+  derivedFrom?: 'entered_salt';
   rda?: Percentage;
 } & ({ value: number; operator: Operator; printedValue: string; unit: string }
   | { value: null; operator: null; printedValue: null; unit: null; rda: Percentage });

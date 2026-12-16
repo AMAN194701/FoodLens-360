@@ -23,7 +23,7 @@ export function manualWarnings(result: ManualAnalysis) {
   ];
 }
 
-export function manualAllergyMessage(result: ManualAnalysis, matches?: ReturnType<typeof matchProfileAllergens>) {
+export function manualAllergyMessage(result: Pick<ManualAnalysis, 'manual'>, matches?: ReturnType<typeof matchProfileAllergens>) {
   if (result.manual.statementRead !== true || !(result.manual.contains.length || result.manual.mayContain.length)
       || matches?.incomplete || matches?.uncertain.length) return 'Not verified. Check the pack.';
   if (matches && !matches.declared.length && !matches.ingredients.length && !matches.precautionary.length) {

@@ -180,7 +180,7 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
       </fieldset>
       <h3>{t('Key numbers')}</h3>
       <div className="grid gap-3 md:grid-cols-2">{rows.slice(0, main.length).map(nutrientField)}</div>
-      <ResultCollapsible title="More nutrients" summary={t('Carbohydrates, fibre, vitamins and more')}>
+      <ResultCollapsible title={t('More nutrients')} summary={t('Carbohydrates, fibre, vitamins and more')}>
         <div className="grid gap-3 md:grid-cols-2">{rows.slice(main.length).map(nutrientField)}</div>
         <datalist id="manual-units">{['g', 'mg', 'mcg', 'kcal', 'kJ', 'IU', 'mmol', 'mEq'].map((unit) => <option key={unit} value={unit} />)}</datalist>
         <button className="button secondary mt-3" type="button" disabled={rows.length >= 150}
@@ -189,7 +189,7 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
             setRows((old) => [...old, { id, name: '', amount: '', unit: '', operator: '=', unsure: false }]);
           }}>{t('Add a nutrient')}</button>
       </ResultCollapsible>
-      <ResultCollapsible title="Ingredients (optional)" summary={t('Separate ingredients with commas')}>
+      <ResultCollapsible title={t('Ingredients (optional)')} summary={t('Separate ingredients with commas')}>
         <label className="field-label">{t('Ingredients')}
           <textarea className="field" rows={4} maxLength={3500} value={ingredients} onChange={(event) => setIngredients(event.target.value)} />
         </label>

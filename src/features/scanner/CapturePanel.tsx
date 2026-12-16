@@ -4,7 +4,7 @@ import { PendingScans } from '../offline/PendingScans';
 import { draftsFor } from '../offline/drafts';
 import type { ScanDraft } from '../offline/drafts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ChangeEvent, DragEvent } from 'react';
+import type { ChangeEvent, DragEvent, ReactNode } from 'react';
 import { Camera, ImagePlus, RefreshCw, Trash2 } from 'lucide-react';
 import { ProfileAvatar } from '../profiles/ProfileAvatar';
 import { IconTile, Panel } from '../../components/ui';
@@ -31,7 +31,7 @@ function PhotoPreview({ file }: { file: File }) {
   return url ? <img src={url} alt={`Preview of ${file.name}`} /> : null;
 }
 
-export function CapturePanel({ scanAction, showProfile, afterResult, offlineDrafts = false, scannerPage = false, resultActions }: { scanAction?: ScanAction; showProfile?: boolean; afterResult?: ScanAction; offlineDrafts?: boolean; scannerPage?: boolean; resultActions?: ScanAction }) {
+export function CapturePanel({ scanAction, showProfile, afterResult, offlineDrafts = false, scannerPage = false, resultActions, manualAction }: { scanAction?: ScanAction; showProfile?: boolean; afterResult?: ScanAction; offlineDrafts?: boolean; scannerPage?: boolean; resultActions?: ScanAction; manualAction?: ReactNode }) {
   const {t:uiText}=useLanguage();
   const {owner}=useAuth();
   const { store: profileStore, storageUnavailable: profileStorageUnavailable } = useProfiles();
@@ -234,6 +234,7 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
                   <label className="button secondary file-button">
                     <ImagePlus size={18} aria-hidden="true" /> {uiText("Upload images")}<input ref={primaryInput} type="file" className="sr-only" accept={imageAccept} multiple onClick={(event) => { event.currentTarget.value = ''; }} onChange={(event) => void chooseFiles(event)} />
                   </label>
+                  {manualAction}
                 </div>}
           </div>
         ) : (

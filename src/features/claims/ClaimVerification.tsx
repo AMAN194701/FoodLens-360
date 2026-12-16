@@ -12,7 +12,12 @@ import { ResultCollapsible } from '../scanner/ResultCollapsible';
 export function ClaimVerification({ scan, files }: { scan: SuccessfulScan; files: File[] }) {
   const {t:uiText}=useLanguage();
   const { products } = useComparison();
-  const claims = assessClaims(scan, products);
+  if (scan.source === 'manual') {
+    return <ResultCollapsible title="Marketing Claim Verification" summary={uiText('No claims entered')}>
+      <p>{uiText('No claims entered')}</p>
+    </ResultCollapsible>;
+  }
+  const claims = assessClaims(scan, products.filter(({ result }) => result.source !== 'manual'));
   const verifiable = claims.filter(({ claim }) => claim.category !== 'promotional' && claim.category !== 'disclaimer');
   const promotional = claims.filter(({ claim }) => claim.category === 'promotional');
   const disclaimers = claims.filter(({ claim }) => claim.category === 'disclaimer');

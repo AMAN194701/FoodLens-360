@@ -9,6 +9,7 @@ import type { Criterion, ManualAmount, ScoreBasis } from './match-score';
 import { goalLabels } from './profiles';
 import type { Goal } from './profiles';
 import { scoreRing } from './score-ring';
+import { presentManualScore } from './manual-score';
 
 const quantity = new Intl.NumberFormat('en', { maximumSignificantDigits: 4 });
 
@@ -29,7 +30,9 @@ export function MatchScore({ result, goals, manual, setManual }: {
   const [selected, setSelected] = useState<Criterion>('protein');
   const [basisChoice, setBasis] = useState<ScoreBasis>();
   const [printedValue, setPrintedValue] = useState('');
-  const match = foodLensMatch(result, goals, manual);
+  const fromEntry = result.source === 'manual';
+  const computed = foodLensMatch(result, goals, manual);
+  const match = fromEntry ? presentManualScore(computed, goals) : computed;
   const basis = basisChoice ?? match.basis;
   const ring = scoreRing(match.score);
   const limited = match.status === 'scored' && match.range[0] !== match.range[1];
@@ -60,15 +63,16 @@ export function MatchScore({ result, goals, manual, setManual }: {
           <p className="muted">{uiText("How well this fits your goals. Check allergens and package warnings separately.")}</p>
           <div className="mt-1" aria-live="polite">
             {match.status === 'scored' ? (
-              <p><strong>{match.score} out of 100</strong>{match.provisional && ` · Provisional — ${uiText('Based on incomplete information')}`} · {uiText(scoreBasisLabels[match.basis])}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
-            ) : <p><strong>{uiText("Insufficient information.")}</strong> {match.reason}</p>}
+              <p><strong>{match.score} out of 100</strong>{fromEntry ? ` · ${uiText('Provisional · Based on your entered values')}`
+                : match.provisional && ` · Provisional — ${uiText('Based on incomplete information')}`} · {uiText(scoreBasisLabels[match.basis])}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
+            ) : <p><strong>{uiText("Insufficient information.")}</strong> {fromEntry ? uiText('Enter the remaining amounts on one basis to see a Match Score.') : match.reason}</p>}
           </div>
         </div>
       </div>
       <div className="match-completeness">
         <p><strong>{uiText("Data completeness")}</strong> · {match.completeness.percent}%</p>
         <progress aria-label={uiText("Nutrition data completeness")} max={100} value={match.completeness.percent} />
-        {match.status === 'scored' && match.provisional && (
+        {!fromEntry && match.status === 'scored' && match.provisional && (
           <p className="muted">Some amounts are missing, shown as limits, or corrected by you. Missing criteria earn no points. Data completeness shows how much needed label information was readable — it is not a confidence or accuracy score.</p>
         )}
         {match.unassessedGoals.length > 0 && <p className="muted">
@@ -98,7 +102,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
               {item.sources.length > 0 && (
                 <details className="analysis-reading muted">
                   <summary>{uiText("See original label readings")}</summary>
-                  {[...new Set(item.sources.map(({ photo, evidence }) => `Photo ${photo} · ${evidence}`))]
+                  {[...new Set(item.sources.map(({ photo, evidence }) => `${photo === undefined ? uiText('Entered by you') : `Photo ${photo}`} · ${evidence}`))]
                     .map((source) => <p key={source}>{source}</p>)}
                 </details>
               )}
@@ -112,7 +116,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
           <a className="text-link" target="_blank" rel="noreferrer" href="https://www.fda.gov/food/nutrition-facts-label/daily-value-nutrition-and-supplement-facts-labels">FDA nutrition reference</a>
         </details>
       </details>
-      <details className="match-explanation">
+      {!fromEntry && <details className="match-explanation">
         <summary>Advanced options</summary>
         <h5 className="font-semibold mt-2">{uiText("Correct a scanned value")}</h5>
         <p className="muted mt-1">Use the original package to enter the exact amount and basis. Corrections apply to this scan’s score on this device. The original scan and label evidence stay visible.</p>
@@ -144,7 +148,7 @@ export function MatchScore({ result, goals, manual, setManual }: {
               </li>
             ))}
           </ul>}
-        </details>
+        </details>}
     </section>
   );
 }
