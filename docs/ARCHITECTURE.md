@@ -26,6 +26,8 @@ Sorting compares compatible quantities only within the same measurement basis. M
 
 The Worker is configured for local use with public Worker and preview URLs disabled. The staging template serves static assets and routes API requests through the Worker on one origin. Public exposure depends on approved domain, edge admission, provider budgets and smoke testing. See the [deployment runbook](DEPLOYMENT_RUNBOOK.md).
 
+Inference routes share a SQLite Durable Object for request admission, provider call accounting, priority reserves, and cooldown. A private operator halt stops new Gemini reservations. Local analysis and manual entry remain available without the provider. [SEC-02 configuration](DEPLOYMENT_RUNBOOK.md#sec-02-configuration-and-operator-controls)
+
 ## Scan and review
 
 1. The browser accepts a barcode, image, or manual entry. Crop and resize images where practical and strip metadata before approved transfers.

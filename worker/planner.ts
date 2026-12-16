@@ -5,7 +5,9 @@ import {
   weekDays,
 } from '../shared/planner.ts';
 import { analysisLimiter } from './analysis-limit.ts';
-import { model } from './gemini.ts';
+import { dispatchGemini, GeminiQuotaError, quotaReply } from './gemini-dispatch.ts';
+import type { GeminiMeter } from './gemini-dispatch.ts';
+import { stageTimeouts } from './gemini-quota-policy.ts';
 
 const quota = analysisLimiter(6, 30);
 const maxPayload = 16_384;
@@ -33,6 +35,7 @@ export async function handlePlanner(
   key: string | undefined,
   send: typeof fetch,
   admit = quota,
+  meter?:GeminiMeter,
 ) {
   if (request.method !== 'POST') return reply({ error: 'Use POST for planner requests.' }, 405, undefined);
   const origin = request.headers.get('Origin');
@@ -45,13 +48,17 @@ export async function handlePlanner(
   if (Number(request.headers.get('Content-Length')) > maxPayload) return reply({ error: 'Planner request is too large.' }, 413);
 
   const reader = request.body.getReader();
+  const cancel=()=>{void reader.cancel().catch(()=>undefined);};
+  request.signal.addEventListener('abort',cancel,{once:true});
   const decoder = new TextDecoder();
   let size = 0;
   let raw = '';
   let input;
   try {
+    request.signal.throwIfAborted();
     while (true) {
       const next = await reader.read();
+      request.signal.throwIfAborted();
       if (next.done) break;
       size += next.value.byteLength;
       if (size > maxPayload) {
@@ -64,24 +71,22 @@ export async function handlePlanner(
   } catch {
     return reply({ error: 'The planner request could not be read.' }, 400);
   } finally {
+    request.signal.removeEventListener('abort',cancel);
     reader.releaseLock();
   }
 
   if (!input) return reply({ error: 'Invalid planner options or candidate meals.' }, 400);
   if (!key?.trim()) return reply({ error: 'Gemini is unavailable. Your local meal plan is still ready.' }, 503);
-  const wait = admit((request.headers.get('CF-Connecting-IP') ?? 'shared').slice(0, 64));
+  const wait = meter ? 0 : admit((request.headers.get('CF-Connecting-IP') ?? 'shared').slice(0, 64));
   if (wait) return reply({ error: 'Planner request limit reached.' }, 429, String(wait));
 
   const permittedIds = input.permittedMeals.map((m) => m.id);
   const permittedSet = new Set(permittedIds);
-  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(12_000)]);
+  const signal = AbortSignal.any([request.signal, AbortSignal.timeout(stageTimeouts.planner)]);
 
   try {
-    const response = await send(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: 'POST',
-      redirect: 'error',
+    const {status,ok,rawOutput} = await dispatchGemini('planner',key.trim(),send,{
       signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key.trim() },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: instructions }] },
         contents: [{ role: 'user', parts: [{ text: JSON.stringify(input) }] }],
@@ -111,16 +116,9 @@ export async function handlePlanner(
           },
         },
       }),
-    });
-
-    if (response.status === 429) {
-      const after = response.headers.get('Retry-After') ?? '';
-      return reply({ error: 'Gemini quota reached.' }, 429, /^\d{1,5}$/.test(after) ? after : '60');
-    }
-    if (response.status === 503) return reply({ error: 'Gemini is temporarily unavailable. Using your local plan.' }, 503);
-    if (!response.ok) return reply({ error: 'Gemini is unavailable. Using your local plan.' }, 502);
-
-    const rawOutput = await response.text();
+    },async (response)=>({status:response.status,ok:response.ok,rawOutput:response.ok ? await response.text() : ''}),meter);
+    if (status === 503) return reply({ error: 'Gemini is temporarily unavailable. Using your local plan.' }, 503);
+    if (!ok) return reply({ error: 'Gemini is unavailable. Using your local plan.' }, 502);
     if (rawOutput.length > 32_000) return reply({ error: 'Gemini returned an oversized response.' }, 502);
     const data = asRecord(JSON.parse(rawOutput));
     const candidate = Array.isArray(data?.candidates) ? asRecord(data.candidates[0]) : undefined;
@@ -132,7 +130,9 @@ export async function handlePlanner(
       ? validatePlannerApiResponse(JSON.parse(output), permittedSet, input.mealsPerDay)
       : undefined;
     return schedule ? reply(schedule, 200) : reply({ error: 'Gemini returned an unusable meal schedule.' }, 502);
-  } catch {
+  } catch (error) {
+    if (error instanceof GeminiQuotaError) return quotaReply(error,error.status===429 ? 'Gemini quota reached.'
+      : 'Gemini is unavailable. Using your local plan.');
     return reply({ error: 'Gemini personalization is unavailable.' }, signal.aborted ? 504 : 502);
   }
 }

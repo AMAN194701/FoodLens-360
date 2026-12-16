@@ -1,0 +1,242 @@
+// Runs the production Worker and its SQLite Durable Object in local workerd.
+// All outbound requests are intercepted. Only the synthetic Gemini response is served.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { build } from 'esbuild';
+import { convertV4MiniflareOptions, Miniflare, Response } from 'miniflare';
+import { buildPlannerApiPayload } from '../shared/planner-engine.ts';
+import { defaultIntake, weekDays } from '../shared/planner.ts';
+import { model } from '../worker/gemini-dispatch.ts';
+
+const origin='https://foodlens-quota.test';
+const provider='https://generativelanguage.googleapis.com';
+const className='GeminiQuotaLedger';
+const secret='synthetic-provider-secret';
+const cap={minute:100,day:120,concurrent:24};
+const reserve={minute:1,day:1,concurrent:1};
+const callCap={...cap,primaryReserve:reserve};
+const policy={client:cap,ingress:cap,project:callCap,models:{[model]:callCap}};
+const caps=(override={})=>({...callCap,...override});
+const source=await build({entryPoints:['worker/runtime.ts'],external:['cloudflare:workers'],bundle:true,format:'esm',write:false});
+const script=source.outputFiles[0].text;
+
+function envelope(data){return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(data)}]}}]});}
+const photo={photo:1,quality:'readable',match:'same_product',identityEvidence:'',observations:[
+  {field:'product_name',value:'Synthetic cereal',evidence:'Synthetic cereal',unit:'',basis:''},
+  {field:'serving_size',value:'30',evidence:'Serving size 30 g',unit:'g',basis:''},
+]};
+const nutrientStatements=[['Protein','20','g'],['Fibre','12','g'],['Added sugars','2','g'],['Sodium','110','mg'],['Energy','400','kcal']]
+  .map(([name,amount,unit])=>({name,amount,unit,basis:'Per 100 g',evidence:`${name} ${amount} ${unit} Per 100 g`}));
+const stageByTokens={16000:'extract',8000:'recover',200:'summary',160:'coach',1200:'planner'};
+
+function dispatchFixtures(calls,{recover429=false,hold,extractComplete=false}={}) {
+  return {type:'fetcher',async handler(request) {
+    assert.equal(new URL(request.url).origin,provider);
+    assert.equal(new URL(request.url).pathname,`/v1beta/models/${model}:generateContent`);
+    assert.equal(request.headers.get('x-goog-api-key'),secret);
+    const data=await request.json();
+    const stage=stageByTokens[data.generationConfig.maxOutputTokens];
+    assert.ok(stage);
+    calls.push(stage);
+    await hold?.(stage);
+    if (stage==='extract') return envelope({relationship:'same_product',photos:[extractComplete ? {...photo,nutrientStatements} : photo]});
+    if (stage==='recover') return recover429 ? Response.json({error:{details:[{retryDelay:'12s'}]}},{status:429})
+      : envelope({photos:[{photo:1,nutrientStatements}]});
+    if (stage==='summary') return envelope({ids:JSON.parse(data.contents[0].parts[0].text).map(({id})=>id)});
+    if (stage==='coach') return envelope({tool:'education',style:'brief'});
+    const input=JSON.parse(data.contents[0].parts[0].text);
+    return envelope({days:weekDays.map(day=>({day,mealIds:input.permittedMeals.slice(0,input.mealsPerDay).map(({id})=>id)}))});
+  }};
+}
+
+async function start(persistence,limits,transport,overrides={}) {
+  const bindings={GEMINI_ENABLED:'true',GEMINI_APP_ORIGIN:origin,GEMINI_API_KEY:secret,GEMINI_QUOTA_SCOPE:'phase2-test-project',
+    GEMINI_CLIENT_HMAC_KEY:'synthetic-client-identifier-material-only',GEMINI_QUOTA_POLICY:JSON.stringify(limits),...overrides};
+  const options=(name,binding)=>({name,compatibilityDate:'2026-12-06',modules:[{type:'ESModule',path:'index.mjs',contents:script}],
+    bindings,outboundService:transport.handler,durableObjects:{GEMINI_QUOTA:{className,useSQLite:true,...binding}}});
+  const runtime=new Miniflare(convertV4MiniflareOptions({resourcePersistencePath:persistence,unsafeInspectDurableObjects:true,
+    workers:[options('edge-a',{}),options('edge-b',{scriptName:'edge-a'})]}));
+  const a=await runtime.getWorker('edge-a'),b=await runtime.getWorker('edge-b');
+  const ns=await runtime.getDurableObjectNamespace('GEMINI_QUOTA','edge-a');
+  const stub=ns.get(ns.idFromName(bindings.GEMINI_QUOTA_SCOPE));
+  return {runtime,a,b,db:()=>runtime.unsafeGetDurableObjectStorage('edge-a',className,{name:bindings.GEMINI_QUOTA_SCOPE}),
+    ledger:(path,data)=>stub.fetch(`https://quota.internal/${path}`,{method:'POST',body:JSON.stringify(data)})};
+}
+
+function post(edge,path,ip='192.0.2.10') {
+  const headers={'CF-Connecting-IP':ip,'Content-Type':'application/json'};
+  if (path==='scan') {
+    const boundary='foodlens-synthetic-boundary';
+    headers['Content-Type']=`multipart/form-data; boundary=${boundary}`;
+    const form=Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="images"; filename="synthetic.jpg"\r\nContent-Type: image/jpeg\r\n\r\n`),
+      Buffer.from([255,216,255,224]),Buffer.from(`\r\n--${boundary}--\r\n`)]);
+    return edge.fetch(`${origin}/api/packaged-food/analyze`,{method:'POST',headers,body:form});
+  }
+  const payload=path==='coach' ? {question:'What is fibre?',tools:['education']} : buildPlannerApiPayload(defaultIntake());
+  return edge.fetch(`${origin}/api/${path}`,{method:'POST',headers,body:JSON.stringify(payload)});
+}
+
+async function directory(t) {
+  const root=await mkdtemp(join(tmpdir(),'foodlens-quota-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  return root;
+}
+
+test('five stages share the production ledger across Workers and persist counters across runtime restart',async t=>{
+  const root=await directory(t);
+  const calls=[];
+  const limits={...policy,project:caps({day:6})};
+  const transport=dispatchFixtures(calls);
+  let app=await start(root,limits,transport);
+  try {
+    const scan=await post(app.a,'scan');
+    assert.equal(scan.status,200);
+    const result=await scan.json();
+    assert.ok(result.nutrients.length);
+    assert.ok(result.summaryOrder?.length);
+    assert.equal((await post(app.b,'coach')).status,200);
+    assert.equal((await post(app.a,'planner')).status,200);
+    assert.deepEqual(calls,['extract','recover','summary','coach','planner']);
+    const db=await app.db();
+    const rows=await db.exec('SELECT scope,kind,used FROM counters');
+    assert.equal(rows.find(row=>row.scope==='project' && row.kind==='day').used,5);
+    const encoded=JSON.stringify(rows);
+    assert.match(encoded,/client:[a-f0-9]{64}/);
+    assert.doesNotMatch(encoded,/192\.0\.2\.10|synthetic-provider-secret|What is fibre|Synthetic cereal|inlineData/);
+    await app.runtime.dispose();
+    app=await start(root,limits,transport);
+    const optional=await post(app.b,'planner');
+    assert.equal(optional.status,429);
+    assert.ok(Number(optional.headers.get('Retry-After'))>0);
+    assert.equal((await post(app.b,'scan')).status,200);
+    assert.deepEqual(calls,['extract','recover','summary','coach','planner','extract']);
+    assert.equal((await post(app.a,'scan')).status,429);
+  } finally {await app.runtime.dispose();}
+});
+
+test('concurrent callers cannot overspend the last model slot or the per-client and aggregate request leases',async t=>{
+  const root=await directory(t);
+  const calls=[];
+  let entered,finish;
+  const active=new Promise(resolve=>{entered=resolve;});
+  const hold=new Promise(resolve=>{finish=resolve;});
+  const limits={...policy,client:{...cap,concurrent:1},ingress:{...cap,concurrent:2},
+    models:{[model]:caps({minute:2,day:2,concurrent:2})}};
+  const app=await start(root,limits,dispatchFixtures(calls,{hold:()=>{entered();return hold;}}));
+  try {
+    const first=post(app.a,'coach','192.0.2.20');
+    await Promise.race([active,first.then(async response=>assert.fail(`Coach completed before reaching the mock: ${response.status} ${await response.text()}`))]);
+    const replies=await Promise.all([
+      post(app.b,'coach','192.0.2.20'),post(app.b,'coach','192.0.2.30'),post(app.a,'planner','192.0.2.50'),
+    ]);
+    assert.deepEqual(replies.map(response=>response.status),[429,429,429]);
+    assert.deepEqual(calls,['coach']);
+    finish();
+    assert.equal((await first).status,200);
+    assert.equal((await post(app.b,'scan','192.0.2.30')).status,200);
+    assert.deepEqual(calls,['coach','extract']);
+  } finally {finish();await app.runtime.dispose();}
+});
+
+test('quota cooldown suppresses summary and other routes, then operator shutdown persists without a public endpoint',async t=>{
+  const root=await directory(t);
+  const calls=[];
+  const transport=dispatchFixtures(calls,{recover429:true});
+  let app=await start(root,policy,transport);
+  try {
+    assert.equal((await post(app.a,'scan')).status,200);
+    assert.deepEqual(calls,['extract','recover']);
+    const cooled=await post(app.b,'coach');
+    assert.equal(cooled.status,429);
+    assert.ok(Number(cooled.headers.get('Retry-After'))<=12);
+    assert.equal((await app.a.fetch(`${origin}/api/quota/control`,{method:'POST',body:'{"halted":true}'})).status,404);
+    assert.equal((await app.ledger('control',{halted:true})).status,204);
+    await app.runtime.dispose();
+    app=await start(root,policy,transport);
+    assert.equal((await post(app.b,'planner')).status,503);
+    assert.deepEqual(calls,['extract','recover']);
+    const db=await app.db();
+    await db.exec('UPDATE control SET cooldown=0');
+    assert.equal((await app.ledger('control',{halted:false})).status,204);
+    assert.equal((await post(app.a,'coach')).status,200);
+  } finally {await app.runtime.dispose();}
+});
+
+test('SQLite request expiry, daily client allowance, and rolling minute allowance are separate',async t=>{
+  const root=await directory(t);
+  const limits={...policy,client:{minute:1,day:2,concurrent:1}};
+  const app=await start(root,limits,dispatchFixtures([]));
+  const client='a'.repeat(64);
+  const id=randomUUID();
+  const next=()=>app.ledger('admit',{id:randomUUID(),client,route:'coach',model});
+  try {
+    assert.equal((await app.ledger('admit',{id,client,route:'coach',model})).status,200);
+    assert.equal((await next()).status,429);
+    const db=await app.db();
+    await db.exec("UPDATE leases SET until=0 WHERE id=?",id);
+    assert.equal((await app.ledger('reserve',{id:randomUUID(),request:id,model,stage:'coach'})).status,503);
+    assert.equal((await next()).status,429);
+    await db.exec("UPDATE counters SET until=0 WHERE kind='minute' AND scope=?",`client:${client}`);
+    assert.equal((await next()).status,200);
+    await db.exec("UPDATE counters SET until=-1 WHERE kind='minute' AND scope=? AND until>0",`client:${client}`);
+    await db.exec("UPDATE leases SET until=0 WHERE scope=?",`client:${client}`);
+    assert.equal((await next()).status,429);
+    assert.equal((await app.ledger('release',{id,kind:'request'})).status,204);
+    assert.equal((await app.ledger('release',{id,kind:'request'})).status,204);
+  } finally {await app.runtime.dispose();}
+});
+
+test('a private halt denies an already admitted request and an unresolved call still occupies its client slot',async t=>{
+  const root=await directory(t);
+  const app=await start(root,{...policy,client:{...cap,concurrent:1}},dispatchFixtures([]));
+  const client='b'.repeat(64), request=randomUUID(), call=randomUUID();
+  const admit=(id)=>app.ledger('admit',{id,client,route:'scan',model});
+  const reserve=()=>app.ledger('reserve',{id:call,request,stage:'extract',model});
+  try {
+    assert.equal((await admit(request)).status,200);
+    assert.equal((await app.ledger('control',{halted:true})).status,204);
+    assert.equal((await reserve()).status,503);
+    assert.equal((await app.ledger('control',{halted:false})).status,204);
+    assert.equal((await reserve()).status,200);
+    assert.equal((await reserve()).status,503);
+    assert.equal((await app.ledger('release',{id:request,kind:'request'})).status,204);
+    assert.equal((await admit(randomUUID())).status,429);
+    const db=await app.db();
+    await db.exec('UPDATE leases SET until=0 WHERE id=?',call);
+    assert.equal((await admit(randomUUID())).status,200);
+  } finally {await app.runtime.dispose();}
+});
+
+test('measure warm metered overhead with a synthetic one-call request',async t=>{
+  const root=await directory(t);
+  const transport=dispatchFixtures([]);
+  const app=await start(root,policy,transport);
+  const stub=await build({stdin:{contents:`
+    import { handleRequest } from './worker/index.ts';
+    export default { fetch(request,env) { return handleRequest(request,env,(url,options)=>fetch(url,options)); } };
+  `,resolveDir:process.cwd()},bundle:true,format:'esm',write:false});
+  const baseline=new Miniflare(convertV4MiniflareOptions({workers:[{name:'mock-baseline',compatibilityDate:'2026-12-06',
+    modules:[{type:'ESModule',path:'baseline.mjs',contents:stub.outputFiles[0].text}],outboundService:transport.handler,
+    bindings:{GEMINI_API_KEY:secret}}]}));
+  try {
+    const unmetered=await baseline.getWorker('mock-baseline');
+    const measurements={baseline:[],metered:[]};
+    for (let i=0;i<25;i++) {
+      const order=i%2 ? [['baseline',unmetered],['metered',app.a]] : [['metered',app.a],['baseline',unmetered]];
+      for (const [mode,edge] of order) {
+        const before=performance.now();
+        const reply=await post(edge,'coach',`192.0.2.${i+100}`);
+        assert.equal(reply.status,200);
+        await reply.json();
+        if (i>=5) measurements[mode].push(performance.now()-before);
+      }
+    }
+    const median=(samples)=>[...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)];
+    const baselineMs=median(measurements.baseline), meteredMs=median(measurements.metered);
+    t.diagnostic(`Loopback mocked Coach, 5 warmups and 20 paired samples: unmetered median ${baselineMs.toFixed(2)} ms, metered median ${meteredMs.toFixed(2)} ms, median difference ${(meteredMs-baselineMs).toFixed(2)} ms.`);
+  } finally {await baseline.dispose();await app.runtime.dispose();}
+});

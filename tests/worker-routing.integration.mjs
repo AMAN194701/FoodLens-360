@@ -27,7 +27,7 @@ try {
   await copyFile('wrangler.deploy.jsonc',join(directory,'wrangler.deploy.jsonc'));
   // Keep the user's provider variables and local .dev.vars out of the Worker.
   const env={...process.env,WRANGLER_SEND_METRICS:'false'};
-  delete env.GEMINI_API_KEY;
+  for (const name of Object.keys(env)) if (name.startsWith('GEMINI_')) delete env[name];
   server=spawn(process.execPath,[join(project,'node_modules/wrangler/bin/wrangler.js'),'dev','--config','wrangler.deploy.jsonc',
     '--local','--ip','127.0.0.1','--port',String(port)],{cwd:directory,env,stdio:['ignore','pipe','pipe']});
   const exited=once(server,'exit');

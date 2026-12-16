@@ -29,7 +29,7 @@ Create an API key for a free-tier project in [Google AI Studio](https://aistudio
 GEMINI_API_KEY="replace-with-your-key"
 ```
 
-The Worker reads this key locally. Keep it out of frontend environment variables and version control. Restart the Worker after editing `.dev.vars`.
+The Worker reads this key locally. Keep it out of frontend environment variables and version control. Photo analysis also requires the [SEC-02 Worker settings](docs/DEPLOYMENT_RUNBOOK.md#sec-02-configuration-and-operator-controls). Inference defaults to disabled. Manual entry works without those settings or an API key. Restart the Worker after editing `.dev.vars`.
 
 In the first terminal, start the Worker on `127.0.0.1:8787`.
 
