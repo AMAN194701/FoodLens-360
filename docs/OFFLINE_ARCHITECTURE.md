@@ -9,7 +9,7 @@ After a successful first online visit, FoodLens can reopen the public applicatio
 | Shell, homepage, language selection, themes and supported routes | Yes | First asset download and app updates |
 | Saved products, summaries, Match Score, ingredients, allergies and marketing claim checks | Yes, from available local analyses | Extraction from a new photo |
 | Manual label entry in Food Scanner | Yes, including local analysis and saving to history | Initial application download and updates |
-| Product comparison and grocery optimization | Yes, from previously saved results and prices | New label extraction or catalogue discovery |
+| Product comparison and grocery optimization | Yes, from saved results and prices, or new manual label entries in Comparison | Extraction from new photos or catalogue discovery |
 | Alternatives | Saved scans and eligible cached category records, with source and retrieval date | Broader Open Food Facts lookup |
 | Nutrition Coach | Supported local questions and locally available evidence | Optional Gemini question interpretation |
 | Camera, photo upload and pending drafts | Yes on capable secure-context browsers | Submission of a pending scan for Gemini analysis |
@@ -42,7 +42,9 @@ After the production app has cached its assets, choose **Enter label values** in
 
 Manual analysis runs entirely in the browser without a Gemini key. It uses the bundled reference data and deterministic highlights. **Entered by you** identifies evidence. Match Scores appear as provisional when the required values can be used on a common basis. The result displays **No claims entered**. **Contains** and **May contain** are shown separately. Missing or unentered allergen statements show **Not verified. Check the pack.**
 
-The result saves to the active workspace's existing device history with a timestamp and **Manual entry** attribution. Reopening history and adding an entry to a comparison retain that attribution. A failed save leaves the result available to retry. Photo drafts continue to use IndexedDB. Photo analysis, fresh alternatives lookup, sign-in and cloud sync need internet.
+The result saves to the active workspace's existing device history with a timestamp and **Manual entry** attribution. In Scan History, **Edit label values** restores the original inputs. Saving recalculates the analysis locally and updates that record with its original timestamp. A failed save leaves the form available to retry. Adding an entry to a comparison retains its attribution. Photo drafts continue to use IndexedDB. Photo analysis, fresh alternatives lookup, sign-in and cloud sync need internet.
+
+In Product Comparison, choose **Add product** and **Enter label values** to use the same form without leaving the comparison. Submitting adds the result to the active workspace's local comparison, up to four products total. **Back to photos** returns to the camera and image choices with any selected photos still in place.
 
 ## Benchmarks and tests
 

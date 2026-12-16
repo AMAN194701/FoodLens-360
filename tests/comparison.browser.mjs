@@ -70,6 +70,10 @@ try {
   await editor.getByRole('button',{name:/take photo/i}).click();
   await editor.getByLabel('Choose images').setInputFiles(picture);
   await editor.getByRole('heading',{name:'Selected photos (2)'}).waitFor();
+  await editor.getByRole('button',{name:'Enter label values'}).click();
+  await editor.getByRole('button',{name:'Back to photos'}).click();
+  await editor.getByRole('heading',{name:'Selected photos (2)'}).waitFor();
+  assert.deepEqual(requests,[1]);
   await editor.getByRole('button',{name:'Analyze Product'}).click();
   await page.evaluate(()=>{
     window.comparisonSetItem=Storage.prototype.setItem;

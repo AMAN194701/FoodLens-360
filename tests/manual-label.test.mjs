@@ -7,7 +7,7 @@ import { calculatePortion } from '../src/features/nutrition/portion.ts';
 import { matchProfileAllergens } from '../src/features/profiles/allergen-match.ts';
 import { manualAllergyMessage, manualWarnings } from '../src/features/scanner/manual-label.ts';
 import { labelMatch } from '../src/features/profiles/manual-score.ts';
-import { parseHistory, persistManualHistory } from '../src/features/cloud/history.ts';
+import { parseHistory, persistManualHistory, updateManualHistory } from '../src/features/cloud/history.ts';
 import { parseComparison } from '../src/features/comparison/store.ts';
 
 const label = (patch = {}) => ({
@@ -149,4 +149,30 @@ test('manual history retries without duplicates, preserving time, provenance, an
   assert.equal(comparison([product, legacy]).length, 2);
   assert.equal(comparison([{...product,photoCount:1}]).length, 0);
   assert.equal(comparison([{...legacy,photoCount:0}]).length, 0);
+});
+
+test('editing manual history replaces only the existing entry and keeps it available for retry', () => {
+  const scannedAt = '2026-12-16T10:00:00.000Z';
+  const photo = { id: 'photo', photoCount: 1, result: {status:'success',issues:[],readings:[],conflicts:[],nutrients:[],nutrientConflicts:[]} };
+  const product = { id: 'manual', photoCount: 0, purchase: { amount: 50, currency: 'INR' },
+    result: analyzeManualLabel(label({ nutrients:[row('Energy', '30', 'kcal')] })) };
+  let stored = JSON.stringify({version:1,entries:[photo,product].map((item) => ({id:item.id,product:item,scannedAt}))});
+  const before = stored;
+  let blocked = true;
+  const storage = { getItem: () => stored, setItem: (_key, value) => {
+    if (blocked) throw new Error('Storage quota');
+    stored = value;
+  } };
+  const edit = analyzeManualLabel(label({ nutrients:[row('Energy', '45', 'kcal'), row('Protein', '1', 'g')] }));
+  assert.equal(updateManualHistory(storage, 'history', product.id, edit), undefined);
+  assert.equal(stored, before);
+  blocked = false;
+  assert.equal(updateManualHistory(storage, 'history', photo.id, edit), undefined);
+  assert.equal(updateManualHistory(storage, 'history', 'deleted', edit), undefined);
+  assert.equal(stored, before);
+  const updated = updateManualHistory(storage, 'history', product.id, edit);
+  assert.deepEqual(updated.map(({ id, scannedAt: at }) => [id, at]), [[photo.id, scannedAt], [product.id, scannedAt]]);
+  assert.deepEqual(updated[0].product, photo);
+  assert.deepEqual(updated[1].product, { ...product, result: edit });
+  assert.deepEqual(parseHistory(stored), updated);
 });

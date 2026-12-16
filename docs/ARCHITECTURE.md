@@ -52,6 +52,8 @@ The website footer and information-centre navigation use the same route registry
 
 [Phase 6A comparison](COMPARISON.md) embeds the existing capture and analysis path and saves validated successful results in browser-local, versioned storage. Deterministic comparison rules use the same unit, serving, scoring and allergen logic as the scanner. No comparison, profile or price data is sent to Gemini.
 
+**Add product** also opens the shared manual-entry form inside Comparison. Its locally analyzed results use the same four slots as photo scans and retain the original entered evidence, provisional scoring and allergen warnings.
+
 ## Alternative discovery
 
 The Worker validates requests to Open Food Facts, rate-limits upstream lookups and normalizes attributed records. The browser combines those records with local scans and runs scoring and allergy checks locally. [Architecture and evidence rules](ALTERNATIVE_RECOMMENDATIONS.md)

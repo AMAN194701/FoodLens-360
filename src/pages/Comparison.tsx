@@ -5,12 +5,14 @@ import { useAuth } from '../features/cloud/AuthProvider';
 import { comparisonBasisKey } from '../features/cloud/datasets';
 import { workspaceKey } from '../features/cloud/policy';
 import { savedPreference,savePreference } from '../components/appearance';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Package, Plus, Scale } from 'lucide-react';
 import { EmptyState, PageHeading, Panel, StatusPill } from '../components/ui';
 import { Select } from '../components/Select';
 import { CapturePanel } from '../features/scanner/CapturePanel';
+import { ManualLabelForm } from '../features/scanner/ManualLabelForm';
+import { ResultSafety } from '../features/scanner/ResultSafety';
 import { ProfileSelector } from '../features/profiles/ProfileSelector';
 import { AskCoach } from '../features/coach/handoff';
 import { useProfiles } from '../features/profiles/ProfileProvider';
@@ -22,10 +24,11 @@ import { ComparisonDetails, formatAmount } from '../features/comparison/Comparis
 import { currencies, isPurchase, maxProducts } from '../features/comparison/store';
 import type { ComparisonProduct, Currency, Purchase } from '../features/comparison/store';
 import type { ScoreBasis } from '../features/profiles/match-score';
+import type { ManualAnalysis } from '../../shared/packaged-food';
 
 import { SourceCredit } from '../features/alternatives/Alternatives';
 
-type Editor = { replace?: string };
+type Editor = { replace?: string; manual?: 'entry' | 'save-failed' };
 const money = (value: number, currency: Currency) => new Intl.NumberFormat('en', { style:'currency',currency }).format(value);
 
 export function Comparison() {
@@ -33,6 +36,8 @@ export function Comparison() {
   const { products, change, storageUnavailable } = useComparison();
   const { activeProfile } = useProfiles();
   const [editor,setEditor] = useState<Editor>();
+  const manualForm = useRef<HTMLDivElement>(null);
+  const manualAction = useRef<HTMLButtonElement>(null);
   const {owner}=useAuth();
   const basisKey=workspaceKey(comparisonBasisKey,owner);
   const [chosen,setBasis] = useState<ScoreBasis>(()=>savedPreference(basisKey) as ScoreBasis);
@@ -40,6 +45,12 @@ export function Comparison() {
   const [editingPrice,setEditingPrice] = useState<string>();
   const options = comparisonBases(products);
   const basis = chosen && options.includes(chosen) ? chosen : options[0];
+
+  function saveManual(result: ManualAnalysis) {
+    const id = globalThis.crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+    if (change({ type: 'save', product: { id, result, photoCount: 0 } })) setEditor(undefined);
+    else setEditor({ manual: 'save-failed' });
+  }
 
   return <>
     <PageHeading
@@ -51,7 +62,7 @@ export function Comparison() {
           {Object.entries(languages).map(([key,name]) => <option key={key} value={key} lang={key}>{name}</option>)}
         </Select>
         <button className="button primary" type="button" disabled={!!editor || products.length >= maxProducts} onClick={() => setEditor({})}>
-          <Plus size={18} aria-hidden="true" /> Add product
+          <Plus size={18} aria-hidden="true" /> {uiText('Add product')}
         </button>
         {!!products.length && <button className="button secondary" type="button" onClick={() => { change({type:'clear'}); setEditor(undefined); setEditingPrice(undefined); }}>{uiText("Clear comparison")}</button>}
       </>}
@@ -62,16 +73,30 @@ export function Comparison() {
       <div className="comparison-toolbar">
         <ProfileSelector manageLink />
         <div className="flex flex-wrap items-center gap-2">
-          <StatusPill tone={products.length >= 2 ? 'good' : 'neutral'}>{products.length} of {maxProducts} products</StatusPill>
+          <StatusPill role="status" tone={products.length >= 2 ? 'good' : 'neutral'}>{uiText('{count} of {max} products', { count: products.length, max: maxProducts })}</StatusPill>
           <Link to="/scanner" className="text-link text-sm">{uiText("Open Food Scanner")}</Link>
         </div>
       </div>
       {storageUnavailable && <p role="status" className="muted mt-2">{uiText("Browser storage is unavailable. The last saved comparison is still shown when available.")}</p>}
     </Panel>
-    {editor && <Panel className="comparison-panel"><section aria-label="Scan a product for comparison">
-      <div className="comparison-toolbar mb-3"><h2>{editor.replace ? 'Scan a replacement' : 'Scan a product'}</h2>
-        <button className="button secondary" type="button" onClick={() => setEditor(undefined)}>Close scan</button></div>
-      <CapturePanel showProfile={false} scanAction={(scan, files) => <SaveForComparison scan={scan} files={files} replace={editor.replace} onSaved={() => setEditor(undefined)} />} />
+    {editor && <Panel className="comparison-panel"><section aria-label={uiText('Scan a product for comparison')}>
+      <div hidden={!!editor.manual}>
+        <div className="comparison-toolbar mb-3"><h2>{uiText(editor.replace ? 'Scan a replacement' : 'Scan a product')}</h2>
+          <button className="button secondary" type="button" onClick={() => setEditor(undefined)}>{uiText('Close scan')}</button></div>
+        <CapturePanel showProfile={false}
+          manualAction={!editor.replace && <button className="button secondary" type="button" ref={manualAction} onClick={() => {
+            setEditor({ manual: 'entry' });
+            requestAnimationFrame(() => manualForm.current?.focus());
+          }}>{uiText('Enter label values')}</button>}
+          scanAction={(scan, files) => <SaveForComparison scan={scan} files={files} replace={editor.replace} onSaved={() => setEditor(undefined)} />} />
+      </div>
+      {editor.manual && <div ref={manualForm} tabIndex={-1}>
+        <ManualLabelForm onAnalyze={saveManual} onExit={() => {
+          setEditor({});
+          requestAnimationFrame(() => manualAction.current?.focus());
+        }} />
+        {editor.manual === 'save-failed' && <p className="upload-errors mt-3" role="alert">{uiText('Could not save this product. Check browser storage and available comparison slots, then try again.')}</p>}
+      </div>}
     </section></Panel>}
     {!!products.length && <section className="comparison-grid comparison-panel" aria-label="Saved comparison products">
       {products.map((product) => {
@@ -97,6 +122,7 @@ export function Comparison() {
               {match.status === 'scored' && <div className="mt-1"><StatusPill tone={manual ? 'warn' : match.score >= 70 ? 'good' : match.score >= 45 ? 'warn' : 'danger'}>Score {match.score}/100{manual && ` · ${uiText('Provisional')}`}</StatusPill></div>}
             </div>
           </div>
+          {products.length === 1 && result.source === 'manual' && <ResultSafety result={result} />}
           <div className="comparison-card-actions">
             {product.source ? <button type="button" className="button secondary" disabled={!!editor || products.length >= maxProducts} onClick={() => setEditor({})}>Scan actual package</button> : <button type="button" className="button secondary" aria-label={`Rescan or replace ${name}`} disabled={!!editor}
               onClick={() => setEditor({replace:id})}>{uiText("Replace")}</button>}

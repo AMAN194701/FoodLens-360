@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { ComponentProps, FormEvent } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { Panel } from '../../components/ui';
 import { useLanguage } from '../i18n/LanguageProvider';
 import { categoryOptions } from '../alternatives/Alternatives';
@@ -28,26 +29,52 @@ const operators = [
   ['=', 'Exact amount'], ['<', 'Less than'], ['≤', 'At most'],
   ['>', 'More than'], ['≥', 'At least'], ['≈', 'About'],
 ] as const;
-type Row = ManualNutrient & { id: string; operator: (typeof operators)[number][0]; units?: readonly string[] };
-const initialRows = [...main, ...more].map(([name, units]) => ({
+type Row = ManualNutrient & { id: string; operator: (typeof operators)[number][0]; units?: readonly string[]; writtenPrefix?: string };
+const initialRows: Row[] = [...main, ...more].map(([name, units]) => ({
   id: name, name, amount: '', unit: units[0], operator: '=' as const, unsure: false, units,
 }));
 const errorText = 'Enter a nutrient name, a valid amount, and a unit, or choose “Not sure”.';
 
-export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: ManualAnalysis) => void; onExit: () => void }) {
+function ManualSelect(props: ComponentProps<'select'>) {
+  return <span className="manual-label-select">
+    <select {...props} className="field" />
+    <ChevronDown size={16} aria-hidden="true" />
+  </span>;
+}
+
+function restoreRows(nutrients: ManualNutrient[]) {
+  const remaining = [...nutrients];
+  function restore(nutrient: ManualNutrient, id: string, units?: readonly string[]): Row {
+    const match = /^(<=|>=|[<>=≤≥~≈])\s*/u.exec(nutrient.amount);
+    const sign = match?.[1];
+    const operator = sign === '<=' ? '≤' : sign === '>=' ? '≥' : sign === '~' ? '≈'
+      : operators.find(([value]) => value === sign)?.[0] ?? '=';
+    return { ...nutrient, id, units, operator, writtenPrefix: match?.[0], amount: nutrient.amount.slice(match?.[0].length ?? 0) };
+  }
+  const presets = initialRows.map((row) => {
+    const index = remaining.findIndex(({ name, unit }) => name === row.name && row.units?.includes(unit));
+    const stored = index < 0 ? undefined : remaining.splice(index, 1)[0];
+    return stored ? restore(stored, row.id, row.units) : row;
+  });
+  return [...presets, ...remaining.map((nutrient, index) => restore(nutrient, 'custom-' + (index + 1)))];
+}
+
+export function ManualLabelForm({ initialLabel, onAnalyze, onExit }: {
+  initialLabel?: ManualLabel; onAnalyze: (analysis: ManualAnalysis) => void; onExit: () => void;
+}) {
   const {t} = useLanguage();
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [basis, setBasis] = useState<ManualLabel['basis'] | ''>('');
-  const [servingAmount, setServingAmount] = useState('');
-  const [servingUnit, setServingUnit] = useState<'g' | 'mL' | ''>('');
-  const [rows, setRows] = useState<Row[]>(initialRows);
-  const [ingredients, setIngredients] = useState('');
-  const [contains, setContains] = useState<string[]>([]);
-  const [mayContain, setMayContain] = useState<string[]>([]);
-  const [statementRead, setStatementRead] = useState<boolean | null>(null);
+  const [name, setName] = useState(initialLabel?.name ?? '');
+  const [category, setCategory] = useState(initialLabel?.category ?? '');
+  const [basis, setBasis] = useState<ManualLabel['basis'] | ''>(initialLabel?.basis ?? '');
+  const [servingAmount, setServingAmount] = useState(initialLabel?.serving?.amount ?? '');
+  const [servingUnit, setServingUnit] = useState<'g' | 'mL' | ''>(initialLabel?.serving?.unit ?? '');
+  const [rows, setRows] = useState(() => initialLabel ? restoreRows(initialLabel.nutrients) : initialRows);
+  const [ingredients, setIngredients] = useState(initialLabel?.ingredients ?? '');
+  const [contains, setContains] = useState(initialLabel?.contains ?? []);
+  const [mayContain, setMayContain] = useState(initialLabel?.mayContain ?? []);
+  const [statementRead, setStatementRead] = useState(initialLabel?.statementRead ?? null);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const nextId = useRef(0);
+  const nextId = useRef(initialLabel?.nutrients.length ?? 0);
   const formError = useRef<HTMLParagraphElement>(null);
 
   function update(id: string, patch: Partial<Row>) {
@@ -62,9 +89,9 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
     if (basis === 'serving' && (!serving || !Number.isFinite(Number(serving)) || Number(serving) <= 0 || !servingUnit)) {
       nextErrors.serving = 'Enter a serving size greater than zero and choose its unit.';
     }
-    const nutrients = rows.flatMap(({ id, name: nutrient, amount: typed, unit, operator, unsure }) => {
+    const nutrients = rows.flatMap(({ id, name: nutrient, amount: typed, unit, operator, unsure, writtenPrefix }) => {
       if (!typed.trim() && !unsure && (!id.startsWith('custom-') || !nutrient.trim())) return [];
-      const amount = typed.trim() ? (operator === '=' ? typed.trim() : operator + typed.trim()) : '';
+      const amount = typed.trim() ? (writtenPrefix ?? (operator === '=' ? '' : operator)) + typed.trim() : '';
       if (!nutrient.trim() || (!amount && !unsure)
           || (amount && !enteredNutrient(nutrient.trim(), amount, unit, basis ? manualBases[basis] : manualBases.hundred_g))) nextErrors[id] = errorText;
       return [{ name: nutrient, amount, unit, unsure }];
@@ -88,15 +115,15 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
     const unitId = 'manual-unit-' + row.id.replaceAll(' ', '-');
     const error = errors[row.id];
     return <fieldset key={row.id} className="min-w-0 rounded-lg border p-3">
-      <legend className="px-1">{row.units ? t(row.name) : t('Custom nutrient')}</legend>
+      <legend className="px-1 font-bold text-[var(--dark-green)]">{row.units ? t(row.name) : t('Custom nutrient')}</legend>
       {!row.units && <label className="field-label">{t('Name on the label')}
         <input className="field" maxLength={200} value={row.name} onChange={(event) => update(row.id, { name: event.target.value })} />
       </label>}
       <div className="mt-2 grid grid-cols-2 gap-2">
         <label className="field-label">{t('How the amount is written')}
-          <select className="field" value={row.operator} onChange={(event) => update(row.id, { operator: event.target.value as Row['operator'] })}>
+          <ManualSelect value={row.operator} onChange={(event) => update(row.id, { operator: event.target.value as Row['operator'], writtenPrefix: undefined })}>
             {operators.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-          </select>
+          </ManualSelect>
         </label>
         <label className="field-label">{t('Amount')}
           <input className="field" type="text" inputMode="decimal" maxLength={60}
@@ -108,9 +135,9 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
       {row.units && row.units.length === 1
         ? <p className="muted mt-1">{t('Unit')}: {row.unit}</p>
         : <label className="field-label mt-2" htmlFor={unitId}>{t('Unit')}
-          {row.units ? <select className="field" id={unitId} aria-label={t('Unit')} value={row.unit} onChange={(event) => update(row.id, { unit: event.target.value })}>
+          {row.units ? <ManualSelect id={unitId} aria-label={t('Unit')} value={row.unit} onChange={(event) => update(row.id, { unit: event.target.value })}>
             {row.units.map((unit) => <option key={unit}>{unit}</option>)}
-          </select> : <input className="field" id={unitId} list="manual-units" maxLength={40} value={row.unit}
+          </ManualSelect> : <input className="field" id={unitId} list="manual-units" maxLength={40} value={row.unit}
             onChange={(event) => update(row.id, { unit: event.target.value })} />}
         </label>}
       <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -138,8 +165,8 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
 
   return <Panel className="capture-panel capture-panel--scanner">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2>{t('Enter label values')}</h2>
-      <button className="button secondary" type="button" onClick={onExit}>{t('Back to photos')}</button>
+      <h2>{t(initialLabel ? 'Edit label values' : 'Enter label values')}</h2>
+      <button className="button secondary" type="button" onClick={onExit}>{t(initialLabel ? 'Cancel' : 'Back to photos')}</button>
     </div>
     <p className="muted mt-2">{t('Copy the numbers from the pack. Leave a box blank if the amount is missing.')}</p>
     <form className="mt-3 grid gap-4" onSubmit={submit} noValidate>
@@ -148,10 +175,11 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
           <input className="field" maxLength={120} value={name} onChange={(event) => setName(event.target.value)} />
         </label>
         <label className="field-label">{t('Category (optional)')}
-          <select className="field" value={category} onChange={(event) => setCategory(event.target.value)}>
+          <ManualSelect value={category} onChange={(event) => setCategory(event.target.value)}>
             <option value="">{t('Choose a category')}</option>
             {categoryOptions.map(({ tag, name: option }) => <option key={tag} value={option}>{t(option)}</option>)}
-          </select>
+            {category && !categoryOptions.some(({ name: option }) => option === category) && <option value={category}>{category}</option>}
+          </ManualSelect>
         </label>
       </div>
       <fieldset>
@@ -170,10 +198,10 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
               onChange={(event) => setServingAmount(event.target.value)} />
           </label>
           <label className="field-label">{t('Serving unit')}
-            <select className="field" value={servingUnit} aria-describedby={errors.serving ? 'manual-serving-error' : undefined}
+            <ManualSelect aria-label={t('Serving unit')} value={servingUnit} aria-describedby={errors.serving ? 'manual-serving-error' : undefined}
               onChange={(event) => setServingUnit(event.target.value as typeof servingUnit)}>
               <option value="">{t('Choose a unit')}</option><option>g</option><option>mL</option>
-            </select>
+            </ManualSelect>
           </label>
           {errors.serving && <p className="upload-errors col-span-2" id="manual-serving-error">{t(errors.serving)}</p>}
         </div>}
@@ -191,7 +219,7 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
       </ResultCollapsible>
       <ResultCollapsible title={t('Ingredients (optional)')} summary={t('Separate ingredients with commas')}>
         <label className="field-label">{t('Ingredients')}
-          <textarea className="field" rows={4} maxLength={3500} value={ingredients} onChange={(event) => setIngredients(event.target.value)} />
+          <textarea className="field" aria-label={t('Ingredients')} rows={4} maxLength={3500} value={ingredients} onChange={(event) => setIngredients(event.target.value)} />
         </label>
       </ResultCollapsible>
       <section aria-labelledby="manual-allergens-title">
@@ -209,7 +237,7 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
         </div>
       </section>
       {errors.form && <p ref={formError} tabIndex={-1} role="alert" className="upload-errors">{t(errors.form)}</p>}
-      <div><button className="button primary" type="submit">{t('Check entered values')}</button></div>
+      <div><button className="button primary" type="submit">{t(initialLabel ? 'Save changes' : 'Check entered values')}</button></div>
     </form>
   </Panel>;
 }

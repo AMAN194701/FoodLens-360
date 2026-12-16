@@ -85,6 +85,7 @@ try {
   let start=performance.now();
   await page.goto(base+'/history');
   await page.getByRole('heading',{name:'Scan History'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Edit label values'}).count(),0);
   const offlineMs=performance.now()-start;
   start=performance.now();
   await page.getByRole('button',{name:'Reopen analysis'}).click();

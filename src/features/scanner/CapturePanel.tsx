@@ -229,7 +229,7 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
             {camera.status === 'opening'
               ? <p className="muted mt-2" role="status">Waiting for camera permission… Respond to the browser prompt or close the camera.</p>
               : <div className="scanner-stage-actions">
-                  <button className={`button ${photos.length === 0 ? 'primary' : 'secondary'}`} type="button" onClick={() => openCamera()}>
+                  <button className="button secondary" type="button" onClick={() => openCamera()}>
                     <Camera size={18} aria-hidden="true" /> {uiText("Take photo")}</button>
                   <label className="button secondary file-button">
                     <ImagePlus size={18} aria-hidden="true" /> {uiText("Upload images")}<input ref={primaryInput} type="file" className="sr-only" accept={imageAccept} multiple onClick={(event) => { event.currentTarget.value = ''; }} onChange={(event) => void chooseFiles(event)} />
@@ -275,9 +275,10 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
         ) : (
           <button className="button secondary" type="button" onClick={() => { close(); setFeedback('Camera closed.'); }}>{uiText("Close camera")}</button>
         )}
-        <label className="button primary file-button">
+        <label className="button secondary file-button">
           <ImagePlus size={18} aria-hidden="true" /> {uiText("Choose images")}<input ref={primaryInput} type="file" className="sr-only" accept={imageAccept} multiple onClick={(event) => { event.currentTarget.value = ''; }} onChange={(event) => void chooseFiles(event)} />
         </label>
+        {camera.status === 'closed' && manualAction}
       </div>
       )}
       {scannerPage && (camera.status !== 'closed' || photos.length > 0) && (

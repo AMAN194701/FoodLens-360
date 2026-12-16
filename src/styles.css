@@ -232,6 +232,9 @@ main.content:has(.scanner-page-wrap) { padding-bottom: 0; }
 .field { width: 100%; min-width: 0; min-height: 42px; padding: 8px 12px; border: 1px solid #c3d1c6; border-radius: 10px; background: var(--white); color: var(--ink); font-size: .92rem; font-weight: 500; transition: border-color 140ms ease, box-shadow 140ms ease; }
 .field:hover { border-color: #93ae99; }
 .field:focus { border-color: var(--green); }
+.manual-label-select { position: relative; display: grid; min-width: 0; }
+.manual-label-select > select { appearance: none; padding-inline-end: 34px; }
+.manual-label-select > svg { position: absolute; top: 50%; inset-inline-end: 12px; transform: translateY(-50%); pointer-events: none; }
 
 @media (max-width: 1080px) {
   .quick-grid, .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -614,6 +617,7 @@ main.content:has(.scanner-page-wrap) { padding-bottom: 0; }
 [data-theme="dark"] .detail-choices button[aria-pressed="true"], [data-theme="dark"] .detail-choices button:hover { background: var(--elevated); border-color: var(--green); }
 [data-theme="dark"] .review-stars { color: #f4c36d; }
 [data-theme="dark"] :focus-visible { outline-color: var(--green); }
+[data-theme="dark"] .capture-panel .file-button:has(:focus-visible) { outline-color: var(--green); }
 [data-theme="dark"] .header-brand em, [data-theme="dark"] .hero h1 em { color: var(--green); }
 [data-theme="dark"] .sidebar { border-color: var(--line); }
 [data-theme="dark"] .secondary:hover, [data-theme="dark"] .secondary[aria-pressed="true"] { border-color: var(--green); }

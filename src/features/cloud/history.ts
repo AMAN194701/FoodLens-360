@@ -3,6 +3,8 @@ import {parseComparison} from '../comparison/store.ts';
 import {assessClaims,outcomes} from '../claims/verify.ts';
 import {ruleVersion} from '../claims/rules.ts';
 import type {ComparisonProduct} from '../comparison/store.ts';
+import {isAnalysis} from '../../../shared/packaged-food.ts';
+import type {ManualAnalysis} from '../../../shared/packaged-food.ts';
 
 export const historyLimit=50;
 export const historyKey='foodlens.scan-history.v1';
@@ -51,4 +53,17 @@ export function persistManualHistory(
     storage.setItem(key,JSON.stringify({version:1,entries:next}));
     return true;
   } catch { return false; }
+}
+
+export function updateManualHistory(
+  storage: Pick<Storage,'getItem'|'setItem'>, key: string, id: string, result: ManualAnalysis,
+): ScanEntry[] | undefined {
+  try {
+    if (!isAnalysis(result) || result.source !== 'manual') return;
+    const entries = parseHistory(storage.getItem(key));
+    if (entries.find((entry) => entry.id === id)?.product.result.source !== 'manual') return;
+    const updated = entries.map((entry) => entry.id === id ? { ...entry, product: { ...entry.product, result } } : entry);
+    storage.setItem(key, JSON.stringify({ version: 1, entries: updated }));
+    return updated;
+  } catch { return undefined; }
 }
