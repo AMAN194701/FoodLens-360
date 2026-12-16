@@ -32,6 +32,15 @@ The public Worker exposes no administrative route. Operators can disable the Wor
 
 Configure WAF admission on the three inference routes during approved staging. The Worker supports an optional `GEMINI_BURST` rate-limit binding as a regional prefilter. Choose thresholds and the binding namespace for the target account before enabling it. The SQLite ledger supplies strict shared enforcement independently of those regional controls. Leave public alternate Worker URLs disabled and preserve the directly routed Cloudflare client-IP header. Production edge configuration, free-tier CPU and operation headroom, alerting, and hosted operator access still require verification.
 
+### SEC-03 upload and provider response limits
+
+- The browser accepts originals up to 10 MiB, 12,000 pixels per side and 64 megapixels before decoding. The existing JPEG upload conversion still caps the longer side at 2,400 pixels and each encoded photo at 2 MiB.
+- The Worker accepts up to five still JPEG, PNG or WebP files, 2 MiB and 8,388,608 pixels per file, 4,096 pixels per side and 32,000,000 pixels per submission. Five 2,400 × 2,400 browser uploads fit the batch cap. The multipart cap is 10 MiB plus 64 KiB. Reading is limited to 35 seconds inside the request lease, with a two-second elapsed-time check during structural validation and independent bounds on structure scans. Worker CPU limits still apply.
+- Gemini success response ceilings are 1 MiB for extraction, 512 KiB for recovery, 16 KiB for summary, 24,000 bytes for Coach and 32,000 bytes for Planner. Error response reads are capped at 32 KiB. An oversized quota error still applies the shared provider cooldown. Optional recovery and summary failures preserve accepted scan data.
+- The Worker checks JPEG markers, PNG chunk order and checksums, and WebP RIFF and frame headers before dispatch. The Worker does not decompress the pixel data. Validate representative formats and dimensions, a five-photo upload, slow and interrupted clients, response overflow and optional fallbacks on approved staging. Measure Worker CPU and memory under concurrent admitted requests and verify that legitimate extraction responses fit the stage limits.
+
+[Cloudflare Workers platform limits](https://developers.cloudflare.com/workers/platform/limits/)
+
 ## Account deletion operations
 
 1. Assign an authorized primary operator and backup, and publish the agreed review and completion windows and privacy disclosure. Agree on cloud backup retention, restore suppression, deletion evidence retention and how users can remove local copies on each device.

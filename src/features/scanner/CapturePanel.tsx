@@ -79,10 +79,11 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
     if (!files.length) return;
     setFeedback('');
     setErrors([]);
-    const results = await Promise.all(files.map(async (file) => {
+    const results = [];
+    for (const file of files) {
       const id = nextId.current++;
-      return { id, file, error: await validateImage(file) };
-    }));
+      results.push({ id, file, error: await validateImage(file, true) });
+    }
     const valid = results.filter(({ error }) => !error);
     storePhotos(valid, replaceId);
     setErrors(results.flatMap(({ id, file, error }) => error ? [{ id, message: `${file.name}: ${error}` }] : []));

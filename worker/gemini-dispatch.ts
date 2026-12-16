@@ -1,3 +1,4 @@
+import { boundedText } from './bounded-body.ts';
 import { asRecord } from '../shared/label-text.ts';
 import { retrySeconds } from './gemini-quota-policy.ts';
 import type { GeminiRoute, GeminiStage, QuotaEnv } from './gemini-quota-policy.ts';
@@ -91,33 +92,32 @@ export function quotaReply(error:GeminiQuotaError,message:string,code='gemini_un
   return Response.json({error:message,code,retryAfter:error.retryAfter,reference},{status:error.status,headers});
 }
 
-async function providerRetry(response:Response) {
-  const header=response.headers.get('Retry-After');
+const successLimits: Record<GeminiStage, number> = {
+  extract: 1024 * 1024,
+  recover: 512 * 1024,
+  summary: 16 * 1024,
+  coach: 24_000,
+  planner: 32_000,
+};
+const errorLimit = 32 * 1024;
+export type ProviderReply = Pick<Response, 'status' | 'ok' | 'json' | 'text'>;
+
+async function providerRetry(response: Response, signal: AbortSignal) {
+  const header = response.headers.get('Retry-After');
   if (header) return retrySeconds(header);
-  const reader=response.body?.getReader();
-  if (!reader) return retrySeconds();
   try {
-    let size=0,raw='';
-    const decoder=new TextDecoder();
-    for (;;) {
-      const {value,done}=await reader.read();
-      if (done) break;
-      size+=value.byteLength;
-      if (size>32_768) return retrySeconds();
-      raw+=decoder.decode(value,{stream:true});
-    }
-    const details=asRecord(asRecord(JSON.parse(raw+decoder.decode()))?.error)?.details;
+    const raw = await boundedText(response, errorLimit, signal);
+    const details = asRecord(asRecord(JSON.parse(raw))?.error)?.details;
     if (Array.isArray(details)) for (const detail of details) {
-      const delay=asRecord(detail)?.retryDelay;
-      if (typeof delay==='string' && /^\d+(?:\.\d+)?s$/.test(delay)) return retrySeconds(String(Math.ceil(parseFloat(delay))));
+      const delay = asRecord(detail)?.retryDelay;
+      if (typeof delay === 'string' && /^\d+(?:\.\d+)?s$/.test(delay)) return retrySeconds(String(Math.ceil(parseFloat(delay))));
     }
-  } catch { /* A malformed or interrupted quota response uses the default cooldown. */ }
-  finally { await reader.cancel().catch(()=>undefined); reader.releaseLock(); }
+  } catch { /* A malformed, oversized or interrupted quota response uses the default cooldown. */ }
   return retrySeconds();
 }
 
 export async function dispatchGemini<T>(stage:GeminiStage,key:string,transport:typeof fetch,
-  init:{body:string;signal:AbortSignal},consume:(response:Response)=>Promise<T>,meter?:GeminiMeter):Promise<T> {
+  init:{body:string;signal:AbortSignal},consume:(response:ProviderReply)=>Promise<T>,meter?:GeminiMeter):Promise<T> {
   if (!meter && transport===fetch) throw new GeminiQuotaError(503);
   init.signal.throwIfAborted();
   const lease=await meter?.reserve(stage);
@@ -136,13 +136,16 @@ export async function dispatchGemini<T>(stage:GeminiStage,key:string,transport:t
       ...init,signal,method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','x-goog-api-key':key},
     });
     if (response.status===429) {
-      const seconds=await providerRetry(response);
+      const seconds=await providerRetry(response,signal);
       await meter?.cooldown(seconds);
       throw new GeminiQuotaError(429,seconds,true);
     }
-    return await consume(response);
+    const {status,ok}=response;
+    const raw=status>=300 && status<400 ? '' : await boundedText(response,ok ? successLimits[stage] : errorLimit,signal);
+    signal.throwIfAborted();
+    return await consume({status,ok,text:async()=>raw,json:async()=>JSON.parse(raw)});
   } finally {
-    if (response && !response.bodyUsed) await response.body?.cancel().catch(()=>undefined);
+    if (response && !response.bodyUsed) void response.body?.cancel().catch(()=>undefined);
     // A transport rejection or abort may leave the call active at the provider.
     if (!dispatched || (response && !signal.aborted)) await lease?.release();
   }

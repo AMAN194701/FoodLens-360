@@ -5,8 +5,8 @@ import { handlePlanner } from './planner.ts';
 import { analysisLimiter } from './analysis-limit.ts';
 import { cataloguePath } from '../shared/catalogue.ts';
 import { handleCatalogue } from './catalogue.ts';
-import { imageMime } from '../shared/image-format.ts';
-import { analysisPath, maxPhotoBytes, maxPhotos } from '../shared/packaged-food.ts';
+import { readImages, UploadError } from './image-upload.ts';
+import { analysisPath } from '../shared/packaged-food.ts';
 import { analyzeImages, GeminiError, prioritizeSummary, recoverNutritionTables } from './gemini.ts';
 import type { GeminiFailure } from './gemini.ts';
 import { GeminiQuotaError, openGeminiMeter, quotaReply } from './gemini-dispatch.ts';
@@ -15,70 +15,12 @@ import { leaseGrace, requestTimeout } from './gemini-quota-policy.ts';
 import type { QuotaEnv } from './gemini-quota-policy.ts';
 
 type Env = QuotaEnv & { GEMINI_API_KEY?: string };
-const maxBodyBytes = maxPhotoBytes * maxPhotos + 64 * 1024;
-
-class RequestError extends Error {
-  readonly status: number;
-
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function json(body: unknown, status = 200, headers?: HeadersInit) {
   const responseHeaders = new Headers(headers);
   responseHeaders.set('Cache-Control', 'no-store');
   responseHeaders.set('X-Content-Type-Options', 'nosniff');
   return Response.json(body, { status, headers: responseHeaders });
-}
-
-async function readImages(request: Request) {
-  const contentType = request.headers.get('Content-Type') ?? '';
-  if (!/^multipart\/form-data\s*;/i.test(contentType) || !request.body) {
-    throw new RequestError(415, 'Submit images as multipart form data.');
-  }
-  if (Number(request.headers.get('Content-Length')) > maxBodyBytes) {
-    throw new RequestError(413, 'This submission is too large. Choose fewer photos.');
-  }
-
-  const reader = request.body.getReader();
-  const abortRead = () => { void reader.cancel().catch(() => {}); };
-  request.signal.addEventListener('abort', abortRead, {once:true});
-  const chunks: Uint8Array<ArrayBuffer>[] = [];
-  let size = 0;
-  try {
-    request.signal.throwIfAborted();
-    while (true) {
-      const { done, value } = await reader.read();
-      request.signal.throwIfAborted();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maxBodyBytes) {
-        await reader.cancel();
-        throw new RequestError(413, 'This submission is too large. Choose fewer photos.');
-      }
-      chunks.push(new Uint8Array(value));
-    }
-  } finally {
-    request.signal.removeEventListener('abort', abortRead);
-    reader.releaseLock();
-  }
-
-  const form = await new Response(new Blob(chunks), { headers: { 'Content-Type': contentType } }).formData();
-  const files = form.getAll('images');
-  if (!files.length || files.length > maxPhotos || [...form.keys()].some((name) => name !== 'images')) {
-    throw new RequestError(400, `Submit one to ${maxPhotos} photos of a single product.`);
-  }
-
-  return Promise.all(files.map(async (file) => {
-    if (typeof file === 'string' || !file.size) throw new RequestError(400, 'A submitted photo is empty.');
-    if (file.size > maxPhotoBytes) throw new RequestError(413, 'A submitted photo is too large.');
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const mimeType = imageMime(bytes);
-    if (!mimeType || file.type !== mimeType) throw new RequestError(415, 'Use a JPEG, PNG, or WebP image.');
-    return { mimeType, bytes };
-  }));
 }
 
 const geminiFailures: Record<GeminiFailure, { status: number; error: string }> = {
@@ -146,7 +88,7 @@ async function handleScan(request:Request,key:string|undefined,send:typeof fetch
     images = await readImages(request);
   } catch (error) {
     if (request.signal.aborted) return cancelled();
-    return error instanceof RequestError
+    return error instanceof UploadError
       ? json({ error: error.message }, error.status)
       : json({ error: 'The photos could not be read. Choose them again and retry.' }, 400);
   }

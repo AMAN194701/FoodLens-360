@@ -1,5 +1,6 @@
 import { parsePlan, questionRequest } from '../shared/coach.ts';
 import { asRecord } from '../shared/label-text.ts';
+import { BodyLimitError } from './bounded-body.ts';
 import { dispatchGemini, GeminiQuotaError, quotaReply } from './gemini-dispatch.ts';
 import type { GeminiMeter } from './gemini-dispatch.ts';
 import { stageTimeouts } from './gemini-quota-policy.ts';
@@ -68,7 +69,6 @@ export async function handleCoach(request: Request, key: string | undefined, sen
     },async (response)=>({status:response.status,ok:response.ok,rawOutput:response.ok ? await response.text() : ''}),meter);
     if (status === 503) return reply({ error: 'Gemini is temporarily unavailable. Local answers are still available.' }, 503);
     if (!ok) return reply({ error: 'Gemini is unavailable. Local answers are still available.' }, 502);
-    if (rawOutput.length > 24_000) return reply({ error: 'Gemini returned an oversized response.' }, 502);
     const data = asRecord(JSON.parse(rawOutput));
     const candidate = Array.isArray(data?.candidates) && data.candidates[0];
     const parts = candidate?.content?.parts;
@@ -76,6 +76,7 @@ export async function handleCoach(request: Request, key: string | undefined, sen
     const plan = typeof output === 'string' && output.length <= 200 ? parsePlan(JSON.parse(output), input.tools) : undefined;
     return plan ? reply(plan, 200) : reply({ error: 'Gemini returned an unusable interpretation.' }, 502);
   } catch (error) {
+    if (error instanceof BodyLimitError) return reply({ error: 'Gemini returned an oversized response.' }, 502);
     if (error instanceof GeminiQuotaError) return quotaReply(error,error.status===429 ? 'Gemini quota reached.'
       : 'Gemini is unavailable. Local answers are still available.');
     return reply({ error: 'Gemini interpretation is unavailable.' }, signal.aborted ? 504 : 502);

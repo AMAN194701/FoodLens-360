@@ -1,9 +1,10 @@
+import { jpegBytes } from './image-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleRequest } from '../worker/index.ts';
 import { isAnalysis, normalizeAnalysis } from '../shared/packaged-food.ts';
 
-const jpeg = new File([new Uint8Array([255, 216, 255, 224])], 'label.jpg', { type: 'image/jpeg' });
+const jpeg = new File([jpegBytes], 'label.jpg', { type: 'image/jpeg' });
 const observation = (field, value, evidence = value, unit = '', basis = '') => ({ field, value, evidence, unit, basis });
 const nutrientNames = { calories: 'Energy', protein: 'Protein', added_sugar: 'Added sugars', sodium: 'Sodium', fat: 'Fat', fibre: 'Fibre' };
 const photo = (number, observations, match = 'same_product') => ({

@@ -1,15 +1,37 @@
-import { imageMime } from '../../../shared/image-format';
+import { imageDimensions, imageMime } from '../../../shared/image-format';
 
 export const imageAccept = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
 export const imageLimit = 10 * 1024 * 1024;
 
-export async function validateImage(file: File): Promise<string | undefined> {
+const compressedHeaderBytes = 64 * 1024;
+const maxSourceSide = 12_000;
+const maxSourcePixels = 64_000_000;
+
+export async function checkScanImage(file: File) {
+  if (!file.size || file.size > imageLimit) return 'Choose a photo under 10 MB.';
+  const header = new Uint8Array(await file.slice(0, compressedHeaderBytes).arrayBuffer());
+  const mime = imageMime(header);
+  if (!mime) return 'Choose a JPEG, PNG, or WebP image.';
+  // JPEGs may store several metadata segments before the dimensions.
+  const size = imageDimensions(header) ?? (mime === 'image/jpeg' && file.size > header.byteLength
+    ? imageDimensions(new Uint8Array(await file.arrayBuffer())) : undefined);
+  if (!size?.width || !size.height) return 'This image could not be opened. Choose another file.';
+  if (size.width > maxSourceSide || size.height > maxSourceSide || size.width * size.height > maxSourcePixels) {
+    return 'This photo has too many pixels. Resize it or choose another photo.';
+  }
+}
+
+export async function validateImage(file: File, forScan = false): Promise<string | undefined> {
   if (file.size === 0) return 'This file is empty.';
   if (file.size > imageLimit) return 'This image exceeds 10 MB.';
 
   try {
-    const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-    if (!imageMime(bytes)) return 'Choose a JPEG, PNG, or WebP image.';
+    if (forScan) {
+      const error = await checkScanImage(file);
+      if (error) return error;
+    } else if (!imageMime(new Uint8Array(await file.slice(0, 12).arrayBuffer()))) {
+      return 'Choose a JPEG, PNG, or WebP image.';
+    }
 
     const url = URL.createObjectURL(file);
     try {

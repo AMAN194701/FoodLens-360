@@ -1,5 +1,6 @@
 import { analysisPath, asRecord, isAnalysis, maxPhotoBytes } from '../../../shared/packaged-food';
 import type { Analysis } from '../../../shared/packaged-food';
+import { checkScanImage } from './images';
 
 export class AnalysisRequestError extends Error {
   readonly retryAfter?: number;
@@ -12,12 +13,16 @@ export class AnalysisRequestError extends Error {
   }
 }
 
-async function preparePhoto(file: File) {
+async function preparePhoto(file: File, signal: AbortSignal) {
   const url = URL.createObjectURL(file);
   try {
+    const sizingError = await checkScanImage(file);
+    if (sizingError) throw new AnalysisRequestError(`${file.name}: ${sizingError}`);
+    signal.throwIfAborted();
     const image = new Image();
     image.src = url;
     await image.decode();
+    signal.throwIfAborted();
     if (Math.min(image.naturalWidth, image.naturalHeight) < 192) {
       throw new AnalysisRequestError(`${file.name} is too small to read reliably. Choose a larger, sharp photo.`);
     }
@@ -40,6 +45,7 @@ async function preparePhoto(file: File) {
       canvas.width = canvas.height = 0;
     }
   } catch (error) {
+    signal.throwIfAborted();
     if (error instanceof AnalysisRequestError) throw error;
     throw new AnalysisRequestError(`${file.name} could not be prepared. Retake it or choose another photo.`);
   } finally {
@@ -51,7 +57,7 @@ export async function submitPhotos(files: File[], signal: AbortSignal): Promise<
   const form = new FormData();
   for (const [index, file] of files.entries()) {
     signal.throwIfAborted();
-    form.append('images', await preparePhoto(file), `photo-${index + 1}.jpg`);
+    form.append('images', await preparePhoto(file, signal), `photo-${index + 1}.jpg`);
   }
 
   const response = await fetch(analysisPath, { method: 'POST', body: form, signal, credentials: 'omit' });

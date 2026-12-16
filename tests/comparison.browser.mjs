@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { imageDimensions } from '../shared/image-format.ts';
 import { normalizeAnalysis } from '../shared/packaged-food.ts';
+import { inspectUploadImage } from '../worker/image-validation.ts';
+import { jpegBytes } from './image-fixtures.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const port = 5184;
@@ -46,16 +49,45 @@ try {
     {name:'Second biscuit',protein:'10',sugar:'8',count:2},{name:'Replacement biscuit',protein:'10',sugar:'0',count:1}];
   await page.route('**/api/packaged-food/analyze', async (route) => {
     const batch = batches[requests.length];
-    const posted = route.request().postDataBuffer().toString('latin1');
+    const body = route.request().postDataBuffer();
+    const posted = body.toString('latin1');
     const fields = [...posted.matchAll(/content-disposition: form-data; name="([^"]+)"; filename="([^"]+)"/gi)]
       .map((entry)=>[entry[1],entry[2]]);
     assert.deepEqual(fields,Array.from({length:batch.count},(_,index)=>['images',`photo-${index+1}.jpg`]));
+    if (requests.length===0) {
+      const form=await new Response(body,{headers:{'Content-Type':route.request().headers()['content-type']}}).formData();
+      const image=form.get('images');
+      const bytes=new Uint8Array(await image.arrayBuffer());
+      assert.deepEqual(imageDimensions(bytes),{width:2400,height:1800});
+      assert.equal(inspectUploadImage(bytes,image.type,()=>{}).status,'ok');
+    }
     requests.push(fields.length);
     const result = fixture(batch.name,batch.protein,batch.sugar,batch.count);
     assert.equal(result.status,'success');
     await route.fulfill({json:result});
   });
-  await page.getByLabel('Upload images').setInputFiles(picture);
+  const tooLarge=Buffer.from(jpegBytes);
+  const frame=tooLarge.indexOf(Buffer.of(255,192));
+  tooLarge.writeUInt16BE(12001,frame+7);
+  await page.getByLabel('Upload images').setInputFiles({name:'excessive.jpg',mimeType:'image/jpeg',buffer:tooLarge});
+  await page.getByText(/photo has too many pixels/i).waitFor();
+  assert.deepEqual(requests,[]);
+  const drop=await page.evaluateHandle(async()=>{
+    const canvas=document.createElement('canvas');
+    canvas.width=8000;
+    canvas.height=6000;
+    const context=canvas.getContext('2d');
+    context.fillStyle='#23456b';
+    context.fillRect(0,0,canvas.width,canvas.height);
+    const photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
+    canvas.width=canvas.height=0;
+    const data=new DataTransfer();
+    data.items.add(new File([photo],'48MP-synthetic.jpg',{type:'image/jpeg'}));
+    return data;
+  });
+  await page.getByTestId('photo-drop-zone').dispatchEvent('drop',{dataTransfer:drop});
+  await drop.dispose();
+  await page.getByRole('heading',{name:'Selected photos (1 of 5)'}).waitFor();
   await page.getByRole('button',{name:'Check this food'}).click();
   await page.getByRole('button',{name:'Add to comparison'}).click();
   await page.getByRole('status').getByText('Added to comparison').waitFor();
@@ -141,7 +173,7 @@ try {
   await page.getByRole('button',{name:'Clear comparison'}).click();
   await page.reload();
   assert.equal(await saved.count(),0);
-  console.log('Chrome passed scanner reuse, one separate two-photo batch with a test camera, profile and allergen updates, serving comparison, prices, replacement, mobile overflow, removal, and clear.');
+  console.log('Chrome passed oversized-photo rejection, 48 MP drag-and-drop and upload encoding, two-photo camera and picker batch, profile and allergen updates, serving comparison, prices, replacement, mobile overflow, removal, and clear.');
 } finally {
   await browser?.close();
   server.kill();
