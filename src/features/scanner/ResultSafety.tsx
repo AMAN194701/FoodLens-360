@@ -7,7 +7,7 @@ import { allergyLabels } from '../profiles/profiles';
 import { buildSummary } from '../../../shared/product-summary';
 import type { LabelResult } from '../../../shared/result-view';
 
-function photoList(photos: number[]) {
+function photoList(photos: (number | undefined)[]) {
   return `${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}`;
 }
 

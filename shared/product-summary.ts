@@ -4,7 +4,7 @@ import { ingredientInsights } from './ingredient-intelligence.ts';
 import { nutrientKnowledge } from './nutrient-knowledge.ts';
 import { partitionWarnings } from './warnings.ts';
 
-type SummaryPoint = { id: string; kind: 'positive' | 'consider'; text: string; photos: number[] };
+type SummaryPoint = { id: string; kind: 'positive' | 'consider'; text: string; photos: (number | undefined)[] };
 type Basis = 'serving' | 'hundred_g' | 'hundred_ml';
 const positives = [
   ['calcium', 1300, 'mg', 'micronutrients'], ['vitamin_d', 20, 'mcg', 'micronutrients'],

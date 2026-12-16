@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { analyzeManualLabel, isAnalysis } from '../shared/packaged-food.ts';
+import { saltToSodiumMg } from '../shared/nutrition-basis.ts';
+import { ingredientInsights } from '../shared/ingredient-intelligence.ts';
+import { calculatePortion } from '../src/features/nutrition/portion.ts';
+import { matchProfileAllergens } from '../src/features/profiles/allergen-match.ts';
+
+const label = (patch = {}) => ({
+  name: '', category: '', basis: 'hundred_g', ingredients: '', statementRead: null,
+  contains: [], mayContain: [], nutrients: [], ...patch,
+});
+const row = (name, amount, unit, unsure = false) => ({ name, amount, unit, unsure });
+
+test('manual result preserves originals, explicit zero, inequality, and a nutrient with no reference', () => {
+  const input = label({ nutrients: [
+    row('Added sugars', '0', 'g'), row('Fibre', '<0,1', 'g'), row('New nutrient', '१,२', 'mg'),
+    row('Vitamin B12', '', 'mcg', true), row('Sodium', '30', 'mg', true),
+  ] });
+  const result = analyzeManualLabel(input);
+  assert.equal(result.source, 'manual');
+  assert.deepEqual(result.manual, input);
+  assert.deepEqual(result.nutrients.map(({ id, value, operator, basis, photo }) => [id, value, operator, basis, photo]), [
+    ['added_sugars', 0, '=', 'Per 100 g', undefined],
+    ['fibre', 0.1, '<', 'Per 100 g', undefined],
+    ['label:new_nutrient', 1.2, '=', 'Per 100 g', undefined],
+  ]);
+  assert.equal(result.readings.some(({ field }) => field === 'product_name' || field === 'marketing_claims'), false);
+  assert.equal(isAnalysis(JSON.parse(JSON.stringify(result))), true);
+  assert.equal(isAnalysis({ ...result, photoSources: [] }), false);
+  assert.equal(isAnalysis({ ...result, nutrients: [{ ...result.nutrients[0], photo: 1 }] }), false);
+  assert.equal(isAnalysis({ ...result, nutrients: [{ ...result.nutrients[0], value: 100 }] }), false);
+});
+
+test('serving size must be explicit and positive, and invalid numeric inputs are rejected', () => {
+  const nutrients = [row('Energy', '30', 'kcal')];
+  for (const serving of [undefined, { amount: '0', unit: 'g' }, { amount: '5', unit: 'tsp' }]) {
+    assert.equal(analyzeManualLabel(label({ basis: 'serving', nutrients, serving })), undefined);
+  }
+  const serving = analyzeManualLabel(label({ basis: 'serving', nutrients, serving: { amount: '૨૫,૫', unit: 'mL' } }));
+  assert.equal(serving.readings[0].value, '25.5');
+  assert.equal(serving.manual.serving.amount, '૨૫,૫');
+  for (const amount of ['-1', '1,2.3', 'NaN', '<0']) {
+    assert.equal(analyzeManualLabel(label({ nutrients: [row('Protein', amount, 'g')] })), undefined);
+  }
+  assert.equal(analyzeManualLabel(label({ basis: '', nutrients })), undefined);
+});
+
+test('salt gives a sodium bound, with the original salt retained, and explicit sodium avoids double counting', () => {
+  assert.equal(saltToSodiumMg(1), 400);
+  const salt = row('Salt', '<1,5', 'g');
+  const fromSalt = analyzeManualLabel(label({ nutrients: [salt] }));
+  assert.deepEqual(fromSalt.nutrients.map(({ id, value, unit, operator }) => [id, value, unit, operator]),
+    [['label:salt', 1.5, 'g', '<'], ['sodium', 600, 'mg', '<']]);
+  assert.match(fromSalt.nutrients[1].evidence, /Salt: <1,5 g/);
+  const both = analyzeManualLabel(label({ nutrients: [salt, row('Sodium', '550', 'mg')] }));
+  assert.deepEqual(both.nutrients.filter(({ id }) => id === 'sodium').map(({ value }) => value), [550]);
+  assert.deepEqual(both.manual.nutrients[0], salt);
+});
+
+test('existing portion conversion converts kJ once and prefers entered kcal when both units appear', () => {
+  const fromKj = analyzeManualLabel(label({ nutrients: [row('Energy', '418,4', 'kJ')] }));
+  const kcal = result => calculatePortion({ id: 'manual', photoCount: 0, result }, { unit: 'g', quantity: 100 }).nutrients[0];
+  assert.equal(kcal(fromKj).amount, 100);
+  assert.equal(kcal(fromKj).unit, 'kcal');
+  const both = analyzeManualLabel(label({ nutrients: [row('Energy', '418,4', 'kJ'), row('Energy', '101', 'kcal')] }));
+  assert.equal(both.manual.nutrients.length, 2);
+  assert.equal(both.nutrients.length, 1);
+  assert.equal(kcal(both).amount, 101);
+});
+
+test('typed ingredients and checked allergens reuse local matching with separate channels', () => {
+  const result = analyzeManualLabel(label({ ingredients: 'Wheat flour, INS 322',
+    contains: ['Milk'], mayContain: ['Soy'], statementRead: true }));
+  assert.ok(ingredientInsights(result.readings).some(({ code }) => code === '322'));
+  const match = matchProfileAllergens(['milk', 'soy', 'wheat'], result.readings);
+  assert.deepEqual(match.declared.map(({ allergy }) => allergy), ['milk']);
+  assert.deepEqual(match.precautionary.map(({ allergy }) => allergy), ['soy']);
+  assert.deepEqual(match.ingredients.map(({ allergy }) => allergy), ['wheat']);
+  assert.equal(match.declared[0].sources[0].photo, undefined);
+});

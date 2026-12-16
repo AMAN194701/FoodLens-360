@@ -22,6 +22,18 @@ export function canonicalMeasureUnit(unit: string) {
   return text;
 }
 
+export function saltToSodiumMg(gramsOfSalt: number) {
+  return gramsOfSalt * 400;
+}
+
+export function enteredDecimal(text: string) {
+  const digits = text.normalize('NFKC').trim().replace(/[०-९૦-૯]/gu, (digit) => {
+    const code = digit.charCodeAt(0);
+    return String(code - (code >= 0x0ae6 ? 0x0ae6 : 0x0966));
+  });
+  return /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(digits) ? digits.replace(',', '.') : undefined;
+}
+
 export function splitConcentrationUnit(raw: string): { unit: string; basis?: string } | undefined {
   const text = raw.trim();
   const match = /^([a-zµμ]+)\s*\/\s*(100\s*(?:gms?\.?|grams?|g|millilit(?:er|re)s?|m[lℓ])|serv(?:e|ing)|portion|pack)$/iu.exec(text);

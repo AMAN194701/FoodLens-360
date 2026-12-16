@@ -293,8 +293,8 @@ function NutrientReading({ entry }: { entry: DisplayNutrient }) {
   );
 }
 
-function Evidence({ sources }: { sources: { photo: number; evidence: string }[] }) {
-  const photos = [...new Set(sources.map(({ photo }) => photo))].sort((left, right) => left - right);
+function Evidence({ sources }: { sources: { photo?: number; evidence: string }[] }) {
+  const photos = [...new Set(sources.map(({ photo }) => photo))].filter((photo) => photo !== undefined).sort((left, right) => left - right);
   return (
     <details className="muted">
       <summary>Label evidence · {photos.length === 1 ? 'Photo' : 'Photos'} {photos.join(', ')}</summary>

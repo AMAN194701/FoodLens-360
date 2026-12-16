@@ -5,7 +5,7 @@ import { buildSummary, validateSummaryOrder } from '../../../shared/product-summ
 import type { LabelResult } from '../../../shared/result-view';
 import { foodLensMatch, scoreBasisLabels } from '../profiles/match-score';
 
-function photoList(photos: number[]) {
+function photoList(photos: (number | undefined)[]) {
   return `${photos.length === 1 ? 'Photo' : 'Photos'} ${photos.join(', ')}`;
 }
 
@@ -63,7 +63,7 @@ export function ProductSummary({ result, order, imageUrl }: { result: LabelResul
   );
 }
 
-function SummaryList({ points, title }: { points: { id: string; text: string; photos: number[] }[]; title: string }) {
+function SummaryList({ points, title }: { points: { id: string; text: string; photos: (number | undefined)[] }[]; title: string }) {
   const {t:uiText}=useLanguage();
   if (!points.length) return null;
   return <div><h4 className="font-semibold">{uiText(title)}</h4>

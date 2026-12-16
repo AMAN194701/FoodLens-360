@@ -1,4 +1,4 @@
-import { canonicalMeasureUnit, comparableBasis, nutritionBasisKey as basisKey, splitConcentrationUnit } from './nutrition-basis.ts';
+import { canonicalMeasureUnit, comparableBasis, enteredDecimal, nutritionBasisKey as basisKey, splitConcentrationUnit } from './nutrition-basis.ts';
 import { asRecord, containsToken, normalized, readText } from './label-text.ts';
 
 export const nutrientCategories = {
@@ -21,7 +21,7 @@ export type Nutrient = {
   normalizedName: string | null;
   category: Category;
   basis: string;
-  photo: number;
+  photo?: number;
   evidence: string;
   rda?: Percentage;
 } & ({ value: number; operator: Operator; printedValue: string; unit: string }
@@ -202,6 +202,18 @@ function parseQuantity(cell: string, rowUnit: string, columnUnit = '') {
   if (amount.rest && rowUnit && canonicalMeasureUnit(unit) !== canonicalMeasureUnit(rowUnit)) return;
   const printedValue = amount.rest ? amount.written : cell.trim().replace(/[*†‡]+$/g, '').trim();
   return { value: amount.value, operator: amount.operator, printedValue, unit, basisHint: ratio?.basis };
+}
+
+export function enteredNutrient(originalName: string, text: string, rawUnit: string, basis: string): Nutrient | undefined {
+  const identity = nutrientIdentity(originalName, undefined);
+  const match = /^(<=|>=|[<>=≤≥~≈])?\s*(.+)$/u.exec(text.trim());
+  const decimal = match?.[2] && enteredDecimal(match[2]);
+  const unit = canonicalMeasureUnit(rawUnit);
+  const amount = decimal && parseQuantity(`${match?.[1] ?? ''}${decimal}`, unit);
+  if (!identity || !amount || amount.unit === '%' || amount.basisHint
+      || (amount.value === 0 && amount.operator === '<')) return;
+  return { ...identity, originalName, basis, value: amount.value, operator: amount.operator,
+    unit: amount.unit, printedValue: amount.printedValue, evidence: `${originalName}: ${text} ${rawUnit} · ${basis}` };
 }
 
 function basisKind(text: string) {

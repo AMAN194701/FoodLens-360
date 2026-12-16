@@ -41,7 +41,7 @@ const microIds = new Set([
 ]);
 const isMicroRow = (row: Row) => microIds.has(row.id) || /^vitamin_/.test(row.id);
 
-function Evidence({ sources, catalogue }: { sources: { photo: number; evidence: string }[]; catalogue?: boolean }) {
+function Evidence({ sources, catalogue }: { sources: { photo?: number; evidence: string }[]; catalogue?: boolean }) {
   return <ul className="comparison-evidence muted">
     {[...new Set(sources.map(({ photo, evidence }) => catalogue ? evidence : `Photo ${photo} · ${evidence}`))].map((line) => <li key={line}>{line}</li>)}
   </ul>;

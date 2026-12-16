@@ -35,7 +35,7 @@ export function parseComparison(raw: string | null): ComparisonProduct[] {
       const sources = [...result.readings, ...result.nutrients, ...result.issues,
         ...result.conflicts.flatMap(({ sources }) => sources),
         ...result.nutrientConflicts.flatMap(({ sources }) => sources)];
-      if (sources.some(({ photo }) => photo > photoCount)) return [];
+      if (sources.some(({ photo }) => photo !== undefined && photo > photoCount)) return [];
       const source = readCatalogueSource(product.source);
       if ((product.source !== undefined && !source) || (source && id !== `off-${source.barcode}`)) return [];
       ids.add(id);

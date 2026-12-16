@@ -32,7 +32,7 @@ type Claim = {
   wording: string; category: Category; type: string; nutrient?: string; subject?: string; qualifiers: string[];
   numbers: string[]; sources: Reading[]; uncertain: boolean; rule?: Rule;
 };
-type Evidence = { photo: number; evidence: string };
+type Evidence = { photo?: number; evidence: string };
 type Check = { basis: Basis; requirement: string; calculation?: string; status: 'pass' | 'fail' | 'unknown'; evidence: Evidence[] };
 export type Assessment = { claim: Claim; status: Status; verdict: string; rule?: Rule; checks: Check[]; evidence: Evidence[];
   reference?: { title: string; url: string }; context?: string };

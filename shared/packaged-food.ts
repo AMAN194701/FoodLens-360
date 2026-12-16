@@ -2,8 +2,9 @@ import { declarationHeading, ingredientHeading, isPrecautionaryLabel, labelWord 
 import { barcodeDigits, isBarcode, matchProducts } from './product-match.ts';
 import type { PhotoIdentity } from './product-match.ts';
 import { asRecord, containsToken, normalized, readText } from './label-text.ts';
-import { extractNutrients, isNutrient, resolveNutrientConflicts } from './nutrients.ts';
+import { enteredNutrient, extractNutrients, isNutrient, resolveNutrientConflicts } from './nutrients.ts';
 import type { Nutrient, NutrientConflict } from './nutrients.ts';
+import { canonicalMeasureUnit, enteredDecimal, saltToSodiumMg } from './nutrition-basis.ts';
 
 export { asRecord } from './label-text.ts';
 
@@ -41,7 +42,7 @@ export type Reading = {
   unit: string;
   basis: string;
   evidence: string;
-  photo: number;
+  photo?: number;
   allergenContext?: 'unassessed';
   claimContext?: { qualifiers: string[]; uncertain: boolean };
 };
@@ -50,8 +51,20 @@ type Issue = { photo: number; quality: Exclude<(typeof qualities)[number], 'read
 type Conflict = Pick<Reading, 'field' | 'basis' | 'unit'> & { sources: Reading[] };
 type Readings = { readings: Reading[]; conflicts: Conflict[]; nutrients: Nutrient[]; nutrientConflicts: NutrientConflict[] };
 
+export const manualBases = { hundred_g: 'Per 100 g', hundred_ml: 'Per 100 mL', serving: 'Per serving' } as const;
+export type ManualNutrient = { name: string; amount: string; unit: string; unsure: boolean };
+export type ManualLabel = {
+  name: string; category: string; basis: keyof typeof manualBases;
+  serving?: { amount: string; unit: 'g' | 'mL' };
+  nutrients: ManualNutrient[]; ingredients: string;
+  contains: string[]; mayContain: string[]; statementRead: boolean | null;
+};
+export type ManualAnalysis = Readings & { status: 'success'; source: 'manual'; manual: ManualLabel; issues: [];
+  summaryOrder?: never; userConfirmed?: never; photoSources?: never };
+
 export type Analysis =
-  | ({ status: 'success'; issues: Issue[]; summaryOrder?: string[]; userConfirmed?: boolean; photoSources?: { photo: number; readingCount: number; nutrientCount: number }[] } & Readings)
+  | ({ status: 'success'; source?: never; manual?: never; issues: Issue[]; summaryOrder?: string[]; userConfirmed?: boolean; photoSources?: { photo: number; readingCount: number; nutrientCount: number }[] } & Readings)
+  | ManualAnalysis
   | { status: 'uncertain'; sources: ({ photo: number } & Readings)[]; issues: Issue[] }
   | { status: 'different_products' | 'unreadable'; issues: Issue[] };
 
@@ -94,7 +107,7 @@ function explicitAdditives(ingredients: Reading, readings: Reading[]) {
   return additives;
 }
 
-function parseReading(raw: unknown, photo: number, stored = false): Reading | undefined {
+function parseReading(raw: unknown, photo: number | undefined, stored = false): Reading | undefined {
   const item = asRecord(raw);
   if (!item || !isField(item.field)) return;
   const { field } = item;
@@ -271,8 +284,100 @@ function resolveConflicts(readings: Reading[]) {
   return { conflicts, readings: readings.filter((reading) => !disputed.has(reading)) };
 }
 
+function enteredSelection(value: unknown): string[] | undefined {
+  if (!Array.isArray(value) || value.length > 14 || new Set(value).size !== value.length) return;
+  if (value.every((item) => typeof item === 'string' && /^[A-Za-z]+(?: [A-Za-z]+)*$/.test(item) && item.length <= 60)) return value;
+}
+
+export function analyzeManualLabel(input: unknown): ManualAnalysis | undefined {
+  const raw = asRecord(input);
+  if (!raw || typeof raw.basis !== 'string' || !Object.hasOwn(manualBases, raw.basis)
+      || !Array.isArray(raw.nutrients) || raw.nutrients.length > 150
+      || (raw.statementRead !== null && typeof raw.statementRead !== 'boolean')) return;
+  const basis = raw.basis as keyof typeof manualBases;
+  const name = readText(raw.name, 120);
+  const category = readText(raw.category, 120);
+  const ingredients = readText(raw.ingredients, 3500);
+  const contains = enteredSelection(raw.contains);
+  const mayContain = enteredSelection(raw.mayContain);
+  if (name === undefined || category === undefined || ingredients === undefined || !contains || !mayContain) return;
+  const readings: Reading[] = [];
+  function add(field: Field, value: string, unit = '', evidence = value) {
+    if (value) {
+      const reading = parseReading({ field, value, unit, basis: '', evidence }, undefined);
+      if (reading) readings.push(reading);
+    }
+  }
+  let serving: ManualLabel['serving'];
+  if (basis === 'serving') {
+    const choice = asRecord(raw.serving);
+    const entered = readText(choice?.amount, 60);
+    const amount = entered && enteredDecimal(entered);
+    if (!entered || !amount || !(Number(amount) > 0) || !Number.isFinite(Number(amount))
+        || (choice?.unit !== 'g' && choice?.unit !== 'mL')) return;
+    serving = { amount: entered, unit: choice.unit };
+    add('serving_size', amount, serving.unit, `Serving size: ${amount} ${serving.unit}`);
+  } else if (raw.serving !== undefined) return;
+
+  add('product_name', name);
+  add('product_category', category);
+  add('ingredients', ingredients);
+  const ingredient = readings.find(({ field }) => field === 'ingredients');
+  if (ingredient) readings.push(...explicitAdditives(ingredient, readings));
+  if (contains.length) add('declared_allergens', contains.join(', '), '', `Contains: ${contains.join(', ')}`);
+  if (mayContain.length) add('precautionary_allergens', mayContain.join(', '), '', `May contain: ${mayContain.join(', ')}`);
+
+  const entered: ManualNutrient[] = [];
+  const amounts: Nutrient[] = [];
+  for (const item of raw.nutrients) {
+    const row = asRecord(item);
+    const nutrient = readText(row?.name, 200);
+    const amount = readText(row?.amount, 80);
+    const unit = readText(row?.unit, 40);
+    if (!nutrient || amount === undefined || unit === undefined || typeof row?.unsure !== 'boolean') return;
+    const quantity = amount ? enteredNutrient(nutrient, amount, unit, manualBases[basis]) : undefined;
+    if (amount && !quantity || !amount && !row.unsure) return;
+    entered.push({ name: nutrient, amount, unit, unsure: row.unsure });
+    if (quantity && !row.unsure) amounts.push(quantity);
+  }
+  if (!entered.length && !ingredients && !contains.length && !mayContain.length) return;
+
+  const usable = amounts.filter((item) => item.id !== 'energy' || canonicalMeasureUnit(item.unit ?? '') !== 'kj'
+    || !amounts.some((other) => other.id === 'energy' && canonicalMeasureUnit(other.unit ?? '') === 'kcal'));
+  const salt = usable.filter((item) => item.id === 'label:salt' && item.value !== null && item.unit === 'g');
+  if (salt.length === 1 && !usable.some(({ id }) => id === 'sodium')) {
+    const entry = salt[0];
+    if (entry && entry.value !== null) {
+      const sodium = saltToSodiumMg(entry.value);
+      const bound = entry.operator === '=' ? '' : entry.operator;
+      const converted = enteredNutrient('Sodium', `${bound}${sodium}`, 'mg', manualBases[basis]);
+      if (converted) usable.push({ ...converted, evidence: entry.evidence });
+    }
+  }
+  return { status: 'success', source: 'manual', issues: [], readings, conflicts: [], ...resolveNutrientConflicts(usable),
+    manual: { name, category, basis, ...(serving && { serving }), nutrients: entered, ingredients, contains, mayContain, statementRead: raw.statementRead } };
+}
+
+// Compare a stored manual record with a fresh normalization of its original
+// inputs. JSON storage may omit undefined fields or reorder object properties.
+function sameJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) return Array.isArray(left) && Array.isArray(right)
+    && left.length === right.length && left.every((value, index) => sameJson(value, right[index]));
+  const a = asRecord(left), b = asRecord(right);
+  if (!a || !b) return false;
+  const keys = Object.keys(a).filter((key) => a[key] !== undefined);
+  return keys.length === Object.keys(b).filter((key) => b[key] !== undefined).length
+    && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
+}
+
 export function isAnalysis(value: unknown): value is Analysis {
   const result = asRecord(value);
+  if (result?.source === 'manual') {
+    const expected = analyzeManualLabel(result.manual);
+    return !!expected && sameJson(result, expected);
+  }
+  if (result?.source !== undefined || result?.manual !== undefined) return false;
   if (!result || !Array.isArray(result.issues) || !result.issues.every((entry: unknown) => {
     const issue = asRecord(entry);
     return validPhoto(issue?.photo) && qualities.slice(1).some((quality) => quality === issue?.quality);

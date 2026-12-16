@@ -13,7 +13,7 @@ const sourceChannels = {
 } as const;
 
 type SourceChannel = (typeof sourceChannels)[keyof typeof sourceChannels];
-type Evidence = { photo: number; evidence: string; terms: string[] };
+type Evidence = { photo?: number; evidence: string; terms: string[] };
 type Match = { allergy: Allergy; sources: Evidence[] };
 type MatchedTerm = { term: string; start: number; end: number; allergy: Allergy };
 

@@ -55,7 +55,7 @@ function AllergenGroup({ title, matches, direct = false, catalogue }: { title: s
       <h5 className="font-semibold">{t(title)}</h5>
       <ul>
         {matches.map(({ allergy, sources }) => {
-          const photos = [...new Set(sources.map(({ photo }) => photo))].sort((a, b) => a - b);
+          const photos = [...new Set(sources.map(({ photo }) => photo))].filter((photo) => photo !== undefined).sort((a, b) => a - b);
           const terms = [...new Set(sources.flatMap((source) => source.terms))];
           return (
             <li key={allergy}>

@@ -282,7 +282,7 @@ function resolveKnown(clean: string) {
 }
 
 export type IngredientInsight = {
-  printed: string; code?: string; info?: Info; sources: { photo: number; evidence: string }[];
+  printed: string; code?: string; info?: Info; sources: { photo?: number; evidence: string }[];
 };
 
 export function ingredientInsights(readings: Reading[]): IngredientInsight[] {

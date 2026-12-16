@@ -110,7 +110,7 @@ function ClaimCard({ assessment, files }: { assessment: Assessment; files?: File
         <strong>Photo {photo}</strong><p className="muted claim-quote">{evidence}</p>
       </li>)}</ul>
       {[...new Set(claim.sources.map(({photo})=>photo))].map((photo)=>
-        files?.[photo-1] && <ClaimPhoto key={photo} file={files[photo-1]!} photo={photo} />)}
+        photo !== undefined && files?.[photo-1] && <ClaimPhoto key={photo} file={files[photo-1]!} photo={photo} />)}
     </details>
   </article>;
 }
