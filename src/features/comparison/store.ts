@@ -30,14 +30,16 @@ export function parseComparison(raw: string | null): ComparisonProduct[] {
       if (!product) return [];
       const { id, result, photoCount, thumbnail, purchase } = product;
       if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id) || ids.has(id) || typeof photoCount !== 'number'
-        || !Number.isInteger(photoCount) || photoCount < 1 || photoCount > maxPhotos
+        || !Number.isInteger(photoCount) || photoCount < 0 || photoCount > maxPhotos
         || !isAnalysis(result) || result.status !== 'success') return [];
+      if ((result.source === 'manual') !== (photoCount === 0)) return [];
       const sources = [...result.readings, ...result.nutrients, ...result.issues,
         ...result.conflicts.flatMap(({ sources }) => sources),
         ...result.nutrientConflicts.flatMap(({ sources }) => sources)];
       if (sources.some(({ photo }) => photo !== undefined && photo > photoCount)) return [];
       const source = readCatalogueSource(product.source);
-      if ((product.source !== undefined && !source) || (source && id !== `off-${source.barcode}`)) return [];
+      if ((product.source !== undefined && !source) || (source && (id !== `off-${source.barcode}` || result.source === 'manual'))
+        || (result.source === 'manual' && thumbnail !== undefined)) return [];
       ids.add(id);
       return [{ id, photoCount, result, ...(source ? {source} : {}), ...(isPurchase(purchase) ? {purchase} : {}),
         ...(typeof thumbnail === 'string' && thumbnail.length <= 90000 && /^data:image\/jpeg;base64,\/9j\/[\w+/]+=*$/.test(thumbnail) ? {thumbnail} : {}) }];

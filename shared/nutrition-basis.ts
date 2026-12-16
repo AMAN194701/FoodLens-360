@@ -31,7 +31,7 @@ export function enteredDecimal(text: string) {
     const code = digit.charCodeAt(0);
     return String(code - (code >= 0x0ae6 ? 0x0ae6 : 0x0966));
   });
-  return /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(digits) ? digits.replace(',', '.') : undefined;
+  return /^(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(digits) ? digits.replace(',', '.').replace(/^\./, '0.') : undefined;
 }
 
 export function splitConcentrationUnit(raw: string): { unit: string; basis?: string } | undefined {

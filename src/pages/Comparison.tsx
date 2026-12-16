@@ -14,7 +14,7 @@ import { CapturePanel } from '../features/scanner/CapturePanel';
 import { ProfileSelector } from '../features/profiles/ProfileSelector';
 import { AskCoach } from '../features/coach/handoff';
 import { useProfiles } from '../features/profiles/ProfileProvider';
-import { foodLensMatch } from '../features/profiles/match-score';
+import { labelMatch } from '../features/profiles/manual-score';
 import { useComparison } from '../features/comparison/ComparisonProvider';
 import { SaveForComparison } from '../features/comparison/SaveForComparison';
 import { comparisonBases, comparisonPrice, productIdentity } from '../features/comparison/compare';
@@ -78,9 +78,10 @@ export function Comparison() {
         const {id,result} = product;
         const {name,brand,variant,category} = productIdentity(result);
         const {pack,printed,purchase} = comparisonPrice(product);
-        const match = foodLensMatch(result, activeProfile?.goals ?? []);
+        const match = labelMatch(result, activeProfile?.goals ?? []);
+        const manual = result.source === 'manual';
         const missingNutrients = !result.nutrients.some((entry) => entry.value !== null);
-        const incomplete = missingNutrients || name === 'Unnamed product' || result.issues.length > 0;
+        const incomplete = !manual && (missingNutrients || name === 'Unnamed product' || result.issues.length > 0);
         const price = purchase ?? printed;
         const metaLine = [pack ? `${pack.value} ${pack.unit}` : undefined, price ? money(price.amount, price.currency) : undefined]
           .filter(Boolean).join(' · ') || 'Pack size and price unavailable';
@@ -90,9 +91,10 @@ export function Comparison() {
               <span className="comparison-photo" aria-hidden="true"><Package size={24} /></span>}
             <div className="min-w-0 flex-1">
               <h2>{name}</h2>
+              {manual && <p className="muted">{uiText('Manual entry')}</p>}
               <p className="muted text-sm">{[brand,variant].filter(Boolean).join(' · ') || 'Brand unavailable'}</p>
               <p className="comparison-card-meta">{metaLine}</p>
-              {match.status === 'scored' && <div className="mt-1"><StatusPill tone={match.score >= 70 ? 'good' : match.score >= 45 ? 'warn' : 'danger'}>Score {match.score}/100</StatusPill></div>}
+              {match.status === 'scored' && <div className="mt-1"><StatusPill tone={manual ? 'warn' : match.score >= 70 ? 'good' : match.score >= 45 ? 'warn' : 'danger'}>Score {match.score}/100{manual && ` · ${uiText('Provisional')}`}</StatusPill></div>}
             </div>
           </div>
           <div className="comparison-card-actions">

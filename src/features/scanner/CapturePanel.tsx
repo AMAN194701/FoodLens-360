@@ -257,7 +257,11 @@ export function CapturePanel({ scanAction, showProfile, afterResult, offlineDraf
             <Camera size={16} aria-hidden="true" /> {uiText("Take photo")}</button>
           <button type="button" className="button secondary" onClick={() => primaryInput.current?.click()}>
             <ImagePlus size={16} aria-hidden="true" /> {uiText("Add another photo")}</button>
+          {manualAction}
         </div>
+      )}
+      {scannerPage && !collapsed && photos.length >= maxPhotos && camera.status === 'closed' && manualAction && (
+        <div className="scanner-add-row">{manualAction}</div>
       )}
       {scannerPage ? (
         camera.status !== 'closed' && <div className="flex flex-wrap gap-3">

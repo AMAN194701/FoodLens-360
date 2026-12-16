@@ -13,17 +13,31 @@ import { AnalysisResult } from '../features/scanner/AnalysisResult';
 import { useConnectivity } from '../features/offline/connectivity';
 import { useRef, useState } from 'react';
 import type { ManualAnalysis } from '../../shared/packaged-food';
+import { useAuth } from '../features/cloud/AuthProvider';
+import { historyKey, persistManualHistory } from '../features/cloud/history';
+import { workspaceKey } from '../features/cloud/policy';
 
 export function Scanner() {
   const {t:uiText, language, select} = useLanguage();
   const online = useConnectivity();
+  const { owner } = useAuth();
   const [manualOpen, setManualOpen] = useState(false);
   const [manualResult, setManualResult] = useState<ManualAnalysis>();
+  const [formVersion, setFormVersion] = useState(0);
+  const [entry, setEntry] = useState<{ id: string; scannedAt: string; saved: boolean }>();
   const photoButton = useRef<HTMLButtonElement>(null);
   const form = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLDivElement>(null);
   function focus(target: { current: HTMLElement | null }) {
     requestAnimationFrame(() => target.current?.focus());
+  }
+  function save(analysis: ManualAnalysis) {
+    const id = entry?.id ?? globalThis.crypto.randomUUID?.() ?? [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+    const scannedAt = entry?.scannedAt ?? new Date().toISOString();
+    let saved = false;
+    try { saved = persistManualHistory(window.localStorage, workspaceKey(historyKey, owner), { id, photoCount: 0, result: analysis }, scannedAt); }
+    catch { /* The result and form stay on screen if the browser denies storage access. */ }
+    setEntry({ id, scannedAt, saved });
   }
   return (
     <div className="scanner-page-wrap">
@@ -50,15 +64,27 @@ export function Scanner() {
           resultActions={(scan, files, photoCount) => <><HistoryAction scan={scan} photoCount={photoCount} /><SaveForComparison scan={scan} files={files} photoCount={photoCount} /><AskCoach attachment={{ product: { id: "current-scan", result: scan, photoCount } }} files={files}>Ask the Nutrition Coach</AskCoach></>} />
       </div>
       <div hidden={!manualOpen || !!manualResult} ref={form} tabIndex={-1}>
-        <ManualLabelForm onExit={() => { setManualOpen(false); focus(photoButton); }}
-          onAnalyze={(analysis) => { setManualResult(analysis); focus(result); }} />
+        <ManualLabelForm key={formVersion} onExit={() => { setManualOpen(false); focus(photoButton); }}
+          onAnalyze={(analysis) => { setManualResult(analysis); save(analysis); focus(result); }} />
       </div>
       {manualOpen && manualResult && <div ref={result} tabIndex={-1}>
         <div className="mb-3 flex flex-wrap gap-2">
           <button className="button secondary" type="button" onClick={() => { setManualResult(undefined); focus(form); }}>{uiText('Edit label values')}</button>
+          <button className="button secondary" type="button" onClick={() => {
+            setManualResult(undefined);
+            setEntry(undefined);
+            setFormVersion((previous) => previous + 1);
+            focus(form);
+          }}>{uiText('New manual entry')}</button>
           <button className="button secondary" type="button" onClick={() => { setManualOpen(false); focus(photoButton); }}>{uiText('Back to photos')}</button>
         </div>
+        {entry?.saved ? <p role="status" className="muted mt-2">{uiText('Manual entry saved on this device.')}</p>
+          : entry && <div className="mb-3">
+            <p role="alert" className="upload-errors">{uiText('Could not save this entry on this device. Your values are still here.')}</p>
+            <button className="button secondary" type="button" onClick={() => save(manualResult)}>{uiText('Retry saving')}</button>
+          </div>}
         <AnalysisResult result={manualResult} photoCount={0} includeClaims />
+        <SaveForComparison scan={manualResult} files={[]} photoCount={0} />
       </div>}
     </div>
   );

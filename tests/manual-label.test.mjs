@@ -7,6 +7,8 @@ import { calculatePortion } from '../src/features/nutrition/portion.ts';
 import { matchProfileAllergens } from '../src/features/profiles/allergen-match.ts';
 import { manualAllergyMessage, manualWarnings } from '../src/features/scanner/manual-label.ts';
 import { labelMatch } from '../src/features/profiles/manual-score.ts';
+import { parseHistory, persistManualHistory } from '../src/features/cloud/history.ts';
+import { parseComparison } from '../src/features/comparison/store.ts';
 
 const label = (patch = {}) => ({
   name: '', category: '', basis: 'hundred_g', ingredients: '', statementRead: null,
@@ -42,6 +44,8 @@ test('serving size must be explicit and positive, and invalid numeric inputs are
   const serving = analyzeManualLabel(label({ basis: 'serving', nutrients, serving: { amount: '૨૫,૫', unit: 'mL' } }));
   assert.equal(serving.readings[0].value, '25.5');
   assert.equal(serving.manual.serving.amount, '૨૫,૫');
+  const half = analyzeManualLabel(label({ basis: 'serving', nutrients, serving: { amount: ',5', unit: 'g' } }));
+  assert.equal(half.readings[0].value, '0.5');
   for (const amount of ['-1', '1,2.3', 'NaN', '<0']) {
     assert.equal(analyzeManualLabel(label({ nutrients: [row('Protein', amount, 'g')] })), undefined);
   }
@@ -50,6 +54,7 @@ test('serving size must be explicit and positive, and invalid numeric inputs are
 
 test('salt gives a sodium bound, with the original salt retained, and explicit sodium avoids double counting', () => {
   assert.equal(saltToSodiumMg(1), 400);
+  assert.equal(analyzeManualLabel(label({ nutrients: [row('Salt', '0.07', 'g')] })).nutrients[1].value, 28);
   const salt = row('Salt', '<1,5', 'g');
   const fromSalt = analyzeManualLabel(label({ nutrients: [salt] }));
   assert.deepEqual(fromSalt.nutrients.map(({ id, value, unit, operator }) => [id, value, unit, operator]),
@@ -116,4 +121,32 @@ test('manual score is provisional and a missing criterion cannot improve it', ()
   const missing = analyzeManualLabel(label({ nutrients: nutrients.slice(0, -1) }));
   assert.equal(labelMatch(missing, ['balanced']).status, 'insufficient');
   assert.equal(labelMatch(complete, ['micronutrients']).score, null);
+});
+
+test('manual history retries without duplicates, preserving time, provenance, and earlier scans', () => {
+  const scannedAt = '2026-12-16T10:00:00.000Z';
+  const legacy = { id: 'legacy', photoCount: 1, result: {status:'success',issues:[],readings:[],conflicts:[],nutrients:[],nutrientConflicts:[]} };
+  let stored = JSON.stringify({version:1,entries:[{id:legacy.id,product:legacy,scannedAt}]});
+  let blocked = true;
+  const storage = { getItem: () => stored, setItem: (_key, value) => {
+    if (blocked) throw new Error('Storage quota');
+    stored = value;
+  } };
+  const result = analyzeManualLabel(label({ ingredients: 'Rice' }));
+  const product = { id: 'manual-test', photoCount: 0, result };
+  assert.equal(persistManualHistory(storage, 'history', product, scannedAt), false);
+  assert.equal(parseHistory(stored).length, 1);
+  blocked = false;
+  assert.ok(persistManualHistory(storage, 'history', product, scannedAt));
+  assert.ok(persistManualHistory(storage, 'history', product, '2026-12-16T11:00:00.000Z'));
+  const entries = parseHistory(stored);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].scannedAt, scannedAt);
+  assert.equal(entries[0].product.result.source, 'manual');
+  assert.equal(entries[0].claims, undefined);
+  assert.deepEqual(entries[1].product, legacy);
+  const comparison = products => parseComparison(JSON.stringify({version:1,products}));
+  assert.equal(comparison([product, legacy]).length, 2);
+  assert.equal(comparison([{...product,photoCount:1}]).length, 0);
+  assert.equal(comparison([{...legacy,photoCount:0}]).length, 0);
 });

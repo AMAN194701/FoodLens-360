@@ -12,6 +12,8 @@ import { allergyLabels } from '../profiles/profiles';
 import { matchAllLabelAllergens } from '../profiles/allergen-match';
 import { PersonalAllergenAlerts } from '../profiles/PersonalAllergenAlerts';
 import { foodLensMatch } from '../profiles/match-score';
+import { presentManualScore } from '../profiles/manual-score';
+import { manualAllergyMessage } from '../scanner/manual-label';
 import type { ScoreBasis } from '../profiles/match-score';
 import { assessClaims } from '../claims/verify';
 import { ClaimComparison } from '../claims/ClaimVerification';
@@ -42,8 +44,9 @@ const microIds = new Set([
 const isMicroRow = (row: Row) => microIds.has(row.id) || /^vitamin_/.test(row.id);
 
 function Evidence({ sources, catalogue }: { sources: { photo?: number; evidence: string }[]; catalogue?: boolean }) {
+  const {t}=useLanguage();
   return <ul className="comparison-evidence muted">
-    {[...new Set(sources.map(({ photo, evidence }) => catalogue ? evidence : `Photo ${photo} · ${evidence}`))].map((line) => <li key={line}>{line}</li>)}
+    {[...new Set(sources.map(({ photo, evidence }) => catalogue ? evidence : `${photo === undefined ? t('Entered by you') : `Photo ${photo}`} · ${evidence}`))].map((line) => <li key={line}>{line}</li>)}
   </ul>;
 }
 
@@ -132,6 +135,8 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
   const { t: uiText } = useLanguage();
   const [tab, setTab] = useState<TabKey>('key');
   const [showAll, setShowAll] = useState(false);
+  const hasManual = products.some(({ result }) => result.source === 'manual');
+  const claimProducts = products.filter(({ result }) => result.source !== 'manual');
   const comparison = compareMatches(products, basis ?? 'hundred_g', profile);
   const quick = buildQuickComparison(products, basis, profile);
   const insights = comparisonInsights(products, basis, profile);
@@ -141,7 +146,7 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
   const microRows = allRows.filter((row) => !summaryNutrientIds.includes(row.id) && isMicroRow(row));
   const keyTabRows = showAll ? allRows : keyRows;
   const ingredients = compareIngredients(products);
-  const hasClaims = products.some((product) => !product.source && assessClaims(product.result, products).length > 0);
+  const hasClaims = claimProducts.some((product) => !product.source && assessClaims(product.result, claimProducts).length > 0);
   const conflictNames = comparison.products.flatMap((item) => {
     const labels = [...item.allergy.declared, ...item.allergy.ingredients].map(({ allergy }) => allergyLabels[allergy]);
     return labels.length ? [`${item.name} — ${[...new Set(labels)].join(', ')}`] : [];
@@ -167,7 +172,7 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
             {!!conflictNames.length && <p className="mt-1"><strong>{conflictNames.join(' · ')}</strong></p>}
           </div>
         </div>
-      </> : quick.preferredName ? <>
+      </> : quick.preferredName && !hasManual ? <>
         <div className="comparison-summary-head">
           <div className="flex items-center gap-2">
             <CheckCircle2 size={22} aria-hidden="true" className="comparison-summary-icon--good" />
@@ -188,8 +193,8 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
             <h2>{uiText('No clear winner')}</h2>
           </div>
         </div>
-        <p className="mt-1">{quick.reasons[0]?.text ?? comparison.reason}</p>
-        {!!insights.length && <ul className="comparison-summary-reasons mt-2">
+        <p className="mt-1">{hasManual ? uiText('Compare the entered amounts on the same basis.') : quick.reasons[0]?.text ?? comparison.reason}</p>
+        {!hasManual && !!insights.length && <ul className="comparison-summary-reasons mt-2">
           {insights.slice(0, 3).map((line) => <li key={line}><span className="comparison-diff-dot comparison-diff-dot--warn" aria-hidden="true" />{line}</li>)}
         </ul>}
       </>}
@@ -201,8 +206,10 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
         <div className="comparison-detail-toolbar">
           <div className="comparison-score-strip" aria-label={uiText('Match Scores')}>
             {comparison.products.map(({ id, name, product, score: comparable }) => {
-              const standalone = comparable?.status === 'scored' ? undefined : foodLensMatch(product.result, profile?.goals ?? []);
-              const score = standalone?.status === 'scored' ? standalone : comparable ?? standalone;
+              const manual = product.result.source === 'manual';
+              const standalone = manual || comparable?.status === 'scored' ? undefined : foodLensMatch(product.result, profile?.goals ?? []);
+              const score = manual ? comparable && presentManualScore(comparable, profile?.goals ?? [])
+                : standalone?.status === 'scored' ? standalone : comparable ?? standalone;
               return <span className="comparison-score-chip" key={id}>
                 <strong>{name}</strong>
                 {score?.status === 'scored'
@@ -268,7 +275,7 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
                   <div>
                     {item.warnings.length ? item.warnings.map((reading) => <details className="analysis-reading" key={`${reading.field}:${reading.value}:${reading.basis}`}>
                       <summary><strong>{reading.field === 'warnings' ? classifyWarning(reading).label : fieldLabels[reading.field]}</strong> · {reading.value}</summary><Evidence catalogue={!!item.product.source} sources={reading.sources} />
-                    </details>) : <p>No allergen or manufacturer warning text was read.</p>}
+                    </details>) : item.product.result.source !== 'manual' && <p>No allergen or manufacturer warning text was read.</p>}
                     {(() => {
                       const detected = matchAllLabelAllergens(item.product.result.readings).ingredients.filter(({ allergy }) =>
                         !item.warnings.some(({ field, value }) => field === 'declared_allergens' && value.toLowerCase().includes(allergy)));
@@ -276,17 +283,20 @@ export function ComparisonDetails({ products, basis, options, chooseBasis, profi
                     })()}
                     {item.product.result.conflicts.filter(({ field }) => ['warnings', 'declared_allergens', 'precautionary_allergens'].includes(field)).map(({ field, sources }, index) =>
                       <details className="analysis-reading" key={`warning:${index}`}><summary>Conflicting {fieldLabels[field].toLowerCase()}</summary><Evidence catalogue={!!item.product.source} sources={sources} /></details>)}
-                    {!item.warnings.some(({ field }) => field === 'declared_allergens') && <p>No separate allergen box was read. Check the original package.</p>}
+                    {item.product.result.source === 'manual' ? (() => {
+                      const message = manualAllergyMessage(item.product.result, profile?.allergies.length ? item.allergy : undefined);
+                      return message && <p>{uiText(message)}</p>;
+                    })() : !item.warnings.some(({ field }) => field === 'declared_allergens') && <p>No separate allergen box was read. Check the original package.</p>}
                   </div>
                 </div>
-                {!!profile?.allergies.length && <PersonalAllergenAlerts catalogue={!!item.product.source} result={item.allergy} allergies={profile.allergies} limited={item.product.result.issues.length > 0} />}
+                {!!profile?.allergies.length && <PersonalAllergenAlerts catalogue={!!item.product.source} result={item.allergy} allergies={profile.allergies} limited={item.product.result.issues.length > 0} manual={item.product.result.source === 'manual'} />}
               </div>
             ))}
           </div>
         </section>
 
         {hasClaims && <section role="tabpanel" id="comparison-panel-claims" aria-labelledby="comparison-tab-claims" hidden={tab !== 'claims'}>
-          <ClaimComparison products={products} />
+          <ClaimComparison products={claimProducts} />
         </section>}
 
         <section role="tabpanel" id="comparison-panel-price" aria-labelledby="comparison-tab-price" hidden={tab !== 'price'}>

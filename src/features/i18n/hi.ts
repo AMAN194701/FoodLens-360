@@ -1,5 +1,10 @@
 export default {
   "Enter label values": "लेबल की जानकारी भरें",
+  "New manual entry": "नई जानकारी भरें",
+  "Manual entry saved on this device.": "खुद भरी जानकारी इस डिवाइस पर सहेज दी गई है।",
+  "Potassium": "पोटैशियम",
+  "{amount} kcal (converted)": "{amount} किलो कैलोरी (इकाई बदलकर)",
+  "Compare the entered amounts on the same basis.": "भरी हुई मात्राओं की तुलना एक ही आधार पर करें।",
   "Back to photos": "फ़ोटो पर वापस जाएँ",
   "Copy the numbers from the pack. Leave a box blank if the amount is missing.": "पैकेट से मात्राएँ लिखें। मात्रा न दी हो तो जगह खाली छोड़ें।",
   "Product name (optional)": "उत्पाद का नाम (ज़रूरी नहीं)",

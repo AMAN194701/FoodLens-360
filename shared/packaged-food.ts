@@ -350,7 +350,8 @@ export function analyzeManualLabel(input: unknown): ManualAnalysis | undefined {
     if (entry && entry.value !== null) {
       const sodium = saltToSodiumMg(entry.value);
       const bound = entry.operator === '=' ? '' : entry.operator;
-      const converted = enteredNutrient('Sodium', `${bound}${sodium}`, 'mg', manualBases[basis]);
+      const amount = sodium.toLocaleString('en-US', { useGrouping: false, maximumSignificantDigits: 12 });
+      const converted = enteredNutrient('Sodium', `${bound}${amount}`, 'mg', manualBases[basis]);
       if (converted) usable.push({ ...converted, evidence: entry.evidence, derivedFrom: 'entered_salt' });
     }
   }

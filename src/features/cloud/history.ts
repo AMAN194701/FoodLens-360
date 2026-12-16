@@ -32,7 +32,23 @@ export function parseHistory(raw:string|null): ScanEntry[] {
 }
 export function saveHistory(entries:ScanEntry[],product:ComparisonProduct,scannedAt=new Date().toISOString()) {
   if (entries.length>=historyLimit || entries.some(({id})=>id===product.id)) return entries;
-  const claims=product.source?undefined:{ruleset:ruleVersion,items:assessClaims(product.result).slice(0,75)
+  const claims=product.source || product.result.source==='manual'?undefined:{ruleset:ruleVersion,items:assessClaims(product.result).slice(0,75)
     .map(({claim,status,rule})=>({wording:claim.wording,status,...(rule&&{rule:rule.id})}))};
   return [{id:product.id,product,scannedAt,...(claims&&{claims})},...entries];
+}
+
+export function persistManualHistory(
+  storage: Pick<Storage,'getItem'|'setItem'>, key: string, product: ComparisonProduct, scannedAt: string,
+) {
+  try {
+    const incoming = parseComparison(JSON.stringify({version:1,products:[product]}))[0];
+    if (!incoming || incoming.result.source !== 'manual' || !Number.isFinite(Date.parse(scannedAt))) return false;
+    const entries = parseHistory(storage.getItem(key));
+    const exists = entries.some(({id})=>id===incoming.id);
+    const next = exists ? entries.map((entry)=>entry.id===incoming.id?{...entry,product:incoming}:entry)
+      : saveHistory(entries,incoming,scannedAt);
+    if (next === entries) return false;
+    storage.setItem(key,JSON.stringify({version:1,entries:next}));
+    return true;
+  } catch { return false; }
 }

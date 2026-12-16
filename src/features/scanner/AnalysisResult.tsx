@@ -152,7 +152,7 @@ function ResultSections({ result, order, limited, scan, imageUrl, includeClaims 
       <ProductSummary result={result} order={order} imageUrl={imageUrl} />
       <ProfileLabelCheck result={result} limited={limited} scan={scan} />
       {!manual && <ResultSafety result={result} limited={limited} />}
-      <NutritionAtGlance result={result} />
+      <NutritionAtGlance result={result} scan={scan} />
       {manual && manual.nutrients.length > 0 && <ResultCollapsible title={uiText('Amounts you entered')} summary={uiText('Entered by you')}>
         <dl>{manual.nutrients.map(({ name, amount, unit, unsure }, index) => (
           <div className="analysis-row" key={index}><dt>{uiText(name)}</dt>

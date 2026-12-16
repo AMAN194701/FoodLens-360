@@ -108,7 +108,7 @@ export function ManualLabelForm({ onAnalyze, onExit }: { onAnalyze: (analysis: M
       {row.units && row.units.length === 1
         ? <p className="muted mt-1">{t('Unit')}: {row.unit}</p>
         : <label className="field-label mt-2" htmlFor={unitId}>{t('Unit')}
-          {row.units ? <select className="field" id={unitId} value={row.unit} onChange={(event) => update(row.id, { unit: event.target.value })}>
+          {row.units ? <select className="field" id={unitId} aria-label={t('Unit')} value={row.unit} onChange={(event) => update(row.id, { unit: event.target.value })}>
             {row.units.map((unit) => <option key={unit}>{unit}</option>)}
           </select> : <input className="field" id={unitId} list="manual-units" maxLength={40} value={row.unit}
             onChange={(event) => update(row.id, { unit: event.target.value })} />}

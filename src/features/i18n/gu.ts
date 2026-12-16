@@ -1,5 +1,10 @@
 export default {
   "Enter label values": "લેબલની માહિતી ભરો",
+  "New manual entry": "નવી માહિતી ભરો",
+  "Manual entry saved on this device.": "જાતે ભરેલી માહિતી આ ડિવાઇસ પર સાચવી છે.",
+  "Potassium": "પોટૅશિયમ",
+  "{amount} kcal (converted)": "{amount} કિલોકૅલરી (એકમ બદલીને)",
+  "Compare the entered amounts on the same basis.": "ભરેલી માત્રાની સરખામણી એક જ આધાર પર કરો.",
   "Back to photos": "ફોટા પર પાછા જાઓ",
   "Copy the numbers from the pack. Leave a box blank if the amount is missing.": "પૅકેટ પરથી માત્રા લખો. માત્રા આપેલી ન હોય તો જગ્યા ખાલી રાખો.",
   "Product name (optional)": "ઉત્પાદનનું નામ (વૈકલ્પિક)",

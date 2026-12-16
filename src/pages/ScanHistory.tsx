@@ -66,8 +66,10 @@ export function ScanHistory() {
         return `${name} ${brand??''}`.toLowerCase().includes(query.trim().toLowerCase());
       }).map(({id,product,scannedAt})=>{
         const {name,brand}=productIdentity(product.result);
-        return <li key={id}><div><strong>{name}</strong><p className="muted">{brand} · {format.date(new Date(scannedAt))}</p>
-          <SourceCredit product={product}/></div>
+        const date=new Date(scannedAt);
+        return <li key={id}><div><strong>{name}</strong><p className="muted">{brand} · {product.result.source === 'manual'
+          ? uiText('{date} at {time}', { date: format.date(date), time: format.time(date) }) : format.date(date)}</p>
+          {product.result.source === 'manual' ? <p className="muted">{uiText('Manual entry')}</p> : <SourceCredit product={product}/>}</div>
           <div className="flex flex-wrap gap-2"><button className="button secondary" type="button" onClick={()=>setOpened(id)}>{uiText("Reopen analysis")}</button>
             <button className="button secondary" type="button" disabled={products.length>=4||products.some((item)=>item.id===id)}
               onClick={()=>change({type:'save',product})}>{uiText("Add to comparison")}</button>
