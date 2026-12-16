@@ -5,6 +5,7 @@ import { saltToSodiumMg } from '../shared/nutrition-basis.ts';
 import { ingredientInsights } from '../shared/ingredient-intelligence.ts';
 import { calculatePortion } from '../src/features/nutrition/portion.ts';
 import { matchProfileAllergens } from '../src/features/profiles/allergen-match.ts';
+import { manualAllergyMessage, manualWarnings } from '../src/features/scanner/manual-label.ts';
 
 const label = (patch = {}) => ({
   name: '', category: '', basis: 'hundred_g', ingredients: '', statementRead: null,
@@ -78,4 +79,28 @@ test('typed ingredients and checked allergens reuse local matching with separate
   assert.deepEqual(match.precautionary.map(({ allergy }) => allergy), ['soy']);
   assert.deepEqual(match.ingredients.map(({ allergy }) => allergy), ['wheat']);
   assert.equal(match.declared[0].sources[0].photo, undefined);
+});
+
+test('inconsistent amounts warn without rewriting any nutrient amounts', () => {
+  const nutrients = [row('Total sugars', '40', 'g'), row('Carbohydrates', '35', 'g'),
+    row('Total fat', '40', 'g'), row('Protein', '35', 'g')];
+  const result = analyzeManualLabel(label({ nutrients }));
+  assert.deepEqual(result.manual.nutrients, nutrients);
+  assert.deepEqual(manualWarnings(result), [
+    'Total sugars are higher than carbohydrates. Check the label.',
+    'Some amounts add up to more than 100 g per 100 g. Check the label.',
+  ]);
+  assert.equal(manualWarnings(analyzeManualLabel(label({ basis: 'hundred_ml', nutrients }))).length, 1);
+});
+
+test('manual allergy wording distinguishes unanswered, empty, and nonmatching entered statements', () => {
+  const verify = (patch, allergies = ['milk']) => {
+    const result = analyzeManualLabel(label({ ingredients: 'Rice', ...patch }));
+    return manualAllergyMessage(result, matchProfileAllergens(allergies, result.readings));
+  };
+  assert.equal(verify({}), 'Not verified. Check the pack.');
+  assert.equal(verify({ statementRead: true }), 'Not verified. Check the pack.');
+  assert.equal(verify({ statementRead: false, contains: ['Milk'] }), 'Not verified. Check the pack.');
+  assert.equal(verify({ statementRead: true, mayContain: ['Soy'] }), 'No match with what you entered. Always check the pack.');
+  assert.equal(verify({ statementRead: true, contains: ['Milk'] }), undefined);
 });

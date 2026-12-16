@@ -37,7 +37,7 @@ const categoryLabels: Record<string, string> = {
   'en:snacks': 'Savoury snacks',
   'en:breads': 'Breads & bakery',
 };
-const categoryOptions = Object.entries(categoryLabels).map(([tag, name]) => ({ tag, name }));
+export const categoryOptions = Object.entries(categoryLabels).map(([tag, name]) => ({ tag, name }));
 
 function friendlyCategory(tag: string) {
   if (Object.hasOwn(categoryLabels, tag)) return categoryLabels[tag]!;
