@@ -6,6 +6,7 @@ import { imageDimensions } from '../shared/image-format.ts';
 import { normalizeAnalysis } from '../shared/packaged-food.ts';
 import { inspectUploadImage, prepareProviderImage } from '../worker/image-validation.ts';
 import { jpegBytes, jpegImageDescription, syntheticImageNote } from './image-fixtures.mjs';
+import { roleLines } from './label-evidence-fixtures.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const port = 5184;
@@ -19,6 +20,7 @@ function fixture(name, protein, sugar, count) {
     ['Saturated fat','g','1'],['Zinc','mg','<5'],['Energy','kcal','400']];
   const observations = [obs('product_name',name),obs('serving_size','50','g','Serving size 50 g'),
     obs('mrp','120','₹','MRP ₹120'),obs('package_weight','500','g','Net quantity 500 g')];
+  if (name==='First biscuit') observations.push(obs('declared_allergens','no milk','','Contains: no milk'));
   const one = {photo:1,quality:'readable',match:'same_product',identityEvidence:'',observations,
     ingredientsEvidence:'Ingredients: Refined wheat flour, Sugar.',
     nutritionTables:[{headings:['Per 100 g'],rows:rows.map(([label,unit,value])=>({label,unit,cells:[value]}))}]};
@@ -76,23 +78,31 @@ try {
   await page.getByLabel('Upload images').setInputFiles({name:'excessive.jpg',mimeType:'image/jpeg',buffer:tooLarge});
   await page.getByText(/photo has too many pixels/i).waitFor();
   assert.deepEqual(requests,[]);
-  const drop=await page.evaluateHandle(async(metadata)=>{
+  const drop=await page.evaluateHandle(async({metadata, snippets})=>{
     const canvas=document.createElement('canvas');
     canvas.width=8000;
     canvas.height=6000;
     const context=canvas.getContext('2d');
     context.fillStyle='#23456b';
     context.fillRect(0,0,canvas.width,canvas.height);
+    context.fillStyle='#fff';
+    context.font='170px sans-serif';
+    ['Synthetic biscuit label', 'Contains: no milk', 'Ingredients: wheat flour, sugar', ...snippets]
+      .forEach((line,index)=>context.fillText(line,220,320+index*205));
     const photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
     canvas.width=canvas.height=0;
     const data=new DataTransfer();
     data.items.add(new File([photo.slice(0,2),new Uint8Array(metadata),photo.slice(2)],'48MP-synthetic.jpg',{type:'image/jpeg'}));
     return data;
-  },[...jpegImageDescription()]);
+  },{metadata:[...jpegImageDescription()],snippets:roleLines});
   await page.getByTestId('photo-drop-zone').dispatchEvent('drop',{dataTransfer:drop});
   await drop.dispose();
   await page.getByRole('heading',{name:'Selected photos (1 of 5)'}).waitFor();
   await page.getByRole('button',{name:'Check this food'}).click();
+  await page.getByText('AI-transcribed label. Check the original package.',{exact:true}).waitFor();
+  const safety = page.getByRole('complementary',{name:'Important label safety information'});
+  await safety.getByText('Printed allergen statement (unverified):',{exact:true}).waitFor();
+  assert.equal(await safety.getByText('Contains:',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Add to comparison'}).click();
   await page.getByRole('status').getByText('Added to comparison').waitFor();
   await page.getByRole('link',{name:'View comparison'}).click();

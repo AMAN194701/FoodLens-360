@@ -69,8 +69,8 @@ test('conflicting readings for the same basis become unknown and retain their so
   assert.equal(result.status, 'success');
   const [conflict] = result.nutrientConflicts;
   assert.deepEqual([conflict.sources[0].id, conflict.sources[0].basis, conflict.sources[0].unit], ['energy', 'per 100 g', 'kcal']);
-  assert.deepEqual(conflict.sources.map(({ photo, value }) => [photo, value]), [[2, 370], [3, 300]]);
-  assert.deepEqual(result.nutrients.filter(({ id }) => id === 'energy').map(({ value }) => value), [111, 1548]);
+  assert.deepEqual(conflict.sources.map(({ photo, value, unit }) => [photo, value, unit]), [[2, 370, 'kcal'], [2, 1548, 'kJ'], [3, 300, 'kcal']]);
+  assert.deepEqual(result.nutrients.filter(({ id }) => id === 'energy').map(({ value }) => value), [111]);
 });
 
 test('worker sends only image input to Gemini and returns validated readings', async () => {
@@ -282,10 +282,10 @@ test("Women's Plus printed GMS heading reaches scoring and summary through the W
   const { buildSummary } = await import('../shared/product-summary.ts');
   const printed = 'PER 100 GMS';
   const scan = { ...photo(1,[observation('product_name',"Horlicks Women's Plus")]), nutritionTables:[
-    {headings:[printed],rows:[
-      {label:'PROTEIN',unit:'GMS',cells:['15']},
-      {label:'Total Carbohydrate',unit:'g',cells:['68.2']},
-      {label:'Total sugars',unit:'g',cells:['28']},
+    {headings:[printed],headingEvidence:printed,rows:[
+      {label:'PROTEIN',unit:'GMS',cells:['15'],evidence:'PROTEIN GMS 15'},
+      {label:'Total Carbohydrate',unit:'g',cells:['68.2'],evidence:'Total Carbohydrate g 68.2'},
+      {label:'Total sugars',unit:'g',cells:['28'],evidence:'Total sugars g 28'},
     ]},
   ] };
   const response = await handleRequest(request(), { GEMINI_API_KEY:'mock-key' }, async (_url, init) =>

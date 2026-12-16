@@ -22,6 +22,14 @@ export function canonicalMeasureUnit(unit: string) {
   return text;
 }
 
+const massScales: ReadonlyMap<string, number> = new Map([['kg', 1000], ['g', 1], ['mg', 0.001], ['mcg', 0.000001]]);
+
+export function unitScale(unit: string) {
+  const key = canonicalMeasureUnit(unit);
+  const scale = massScales.get(key);
+  return scale === undefined ? { dimension: key, scale: 1 } : { dimension: 'mass', scale };
+}
+
 export function saltToSodiumMg(gramsOfSalt: number) {
   return gramsOfSalt * 400;
 }

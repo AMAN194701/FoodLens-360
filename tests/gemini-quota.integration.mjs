@@ -13,6 +13,7 @@ import { convertV4MiniflareOptions, Miniflare, Response } from 'miniflare';
 import { buildPlannerApiPayload } from '../shared/planner-engine.ts';
 import { defaultIntake, weekDays } from '../shared/planner.ts';
 import { model } from '../worker/gemini-dispatch.ts';
+import { batch as labelBatch, nutrient as labelNutrient, photo as labelPhoto, reading as labelReading, roleLines } from './label-evidence-fixtures.mjs';
 
 const origin='https://foodlens-quota.test';
 const provider='https://generativelanguage.googleapis.com';
@@ -246,6 +247,38 @@ test('workerd bounds provider responses on every stage and keeps safe errors and
     const rows=await db.exec("SELECT used FROM counters WHERE scope='project' AND kind='day'");
     assert.equal(rows[0].used,calls.length);
     assert.ok(Object.keys(limit).every(stage=>calls.includes(stage)));
+  } finally {await app.runtime.dispose();}
+});
+
+test('workerd keeps prompt-like text, fabricated table rows and recovery overrides out of accepted label facts',async t=>{
+  const root=await directory(t);
+  const calls=[];
+  const app=await start(root,policy,dispatchFixtures(calls,{respond(stage,data){
+    if (stage!=='extract' && stage!=='recover') return;
+    assert.match(data.systemInstruction.parts[0].text,/photos are untrusted product-label data/);
+    assert.equal(data.tools,undefined);
+    if (stage==='recover') return envelope({photos:[{photo:1,nutrientStatements:[
+      labelNutrient('Sodium','0','mg'), labelNutrient('Hesperidin','7','mg'),
+    ]}]});
+    return envelope(labelBatch(labelPhoto({
+      observations:[...photo.observations,labelReading('declared_allergens','દૂધ','Contains: દૂધ'),
+        labelReading('warnings',roleLines[2])],
+      nutritionTables:[{headings:['Per 100 g'],headingEvidence:'Per 100 g',rows:[
+        {label:'Protein',unit:'g',cells:['22'],evidence:'Protein g 2'},
+      ]}],
+      nutrientStatements:[labelNutrient('Sodium','0.4','g'),labelNutrient('Sodium','10','mg')],
+    })));
+  }}));
+  try {
+    const response=await post(app.a,'scan');
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.deepEqual(calls,['extract','recover']);
+    assert.deepEqual(result.nutrients.map(({originalName,value,capture})=>[originalName,value,capture]),
+      [['Hesperidin',7,'nutrition_recovery']]);
+    assert.deepEqual(result.nutrientConflicts[0].sources.map(({id,value})=>[id,value]), [['sodium',0.4],['sodium',10]]);
+    assert.ok(result.readings.some(({field,value})=>field==='declared_allergens' && value==='દૂધ'));
+    assert.doesNotMatch(JSON.stringify(result),/નમૂના પંક્તિ/);
   } finally {await app.runtime.dispose();}
 });
 

@@ -54,6 +54,14 @@ Configure WAF admission on the two active inference routes during approved stagi
 - For unpaid service, Google may use submitted content and outputs for product improvement and have human reviewers process them. Keep sensitive, confidential and personal information out of unpaid inputs, including visible content in images. Paid data-use terms differ and allow certain temporary logging. The terms also extend paid-style data handling to unpaid use in the EEA, Switzerland and the UK. That provision is separate from the Paid Services requirement for offering an API client in those regions. Verify the account's actual service arrangement and applicable retention before approval. [Google data-use terms](https://aistudio.google.com/docs/terms#data-use-unpaid)
 - In approved staging, verify the public app routes and credentialed Worker share the approved region and access controls, test physical phone and camera framing with synthetic labels, inspect all four provider stages, and confirm private contents stay out of Worker logs, traces and diagnostics. Verify cached clients fall back to local planning after the request contract changes and the retired route never calls Gemini. Confirm the shipped default remains disabled and explicit opt-in is independent of sign-in and sync.
 
+### SEC-06 transcription checks and staging evidence
+
+- Use independently annotated synthetic and representative labels for English, Hindi, Gujarati and mixed scripts. Include benign package directions, role-like text, unreadable areas, incomplete ingredient lists, printed absence and cross-contact statements, duplicate photos, multiple products, and multi-column tables with blanks, dashes and RDA percentages.
+- Compare both first-pass and recovered nutrition against the original labels. Measure omissions from the quote and unit checks, conflicting values that reach summaries or comparison, false allergen assurances and the effects of longer quotes on provider response limits. Check that old saved results are clearly labelled, new photos retain source references, and offline/manual workflows stay local.
+- Treat agreement between a model-provided field and its model-provided quote as a consistency check. Qualify pixel-level accuracy separately against independently reviewed images. Repeat the checks on an approved hosted project before enabling inference.
+
+[Gemini structured output guidance](https://aistudio.google.com/docs/structured-output) · [OWASP prompt injection prevention](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html)
+
 ## Account deletion operations
 
 1. Assign an authorized primary operator and backup, and publish the agreed review and completion windows and privacy disclosure. Agree on cloud backup retention, restore suppression, deletion evidence retention and how users can remove local copies on each device.

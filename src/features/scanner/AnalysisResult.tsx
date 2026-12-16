@@ -238,7 +238,6 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
   const {t:uiText}=useLanguage();
   const visible = visibleFields(fields, result);
   const allAllergens = matchAllLabelAllergens(result.readings);
-  const hasIngredientList = result.readings.some(({ field }) => field === 'ingredients');
   return (
       <dl>{visible.map((field) => {
         const readings = deduplicateReadings(result.readings.filter((reading) => reading.field === field));
@@ -251,9 +250,7 @@ function FactsDetails({ fields, result }: { fields: Field[]; result: LabelResult
                 {result.source === 'manual' ? uiText('Not verified. Check the pack.') : field === 'declared_allergens'
                   ? (allAllergens.ingredients.length
                     ? `No separate allergen box was read. Found in ingredients: ${allAllergens.ingredients.map(({ allergy }) => uiText(allergyLabels[allergy])).join(', ')}. Check the original package.`
-                    : hasIngredientList && !allAllergens.incomplete
-                      ? 'No separate allergen box was read; none of the 14 tracked allergens matched the readable ingredients. Check the original package.'
-                      : uiText(allergenUnavailable))
+                    : uiText(allergenUnavailable))
                   : 'Precautionary statements unavailable. Check the original package.'}
               </p>}
               {['product_name', 'brand', 'variant', 'barcode', 'package_weight'].includes(field) && readings.length > 1
@@ -297,6 +294,9 @@ function NutrientReading({ entry }: { entry: DisplayNutrient }) {
         )}
         {rda && <p className="muted">{rda.printedValue}{rda.printedValue.includes('%') ? '' : '%'} · {rda.heading}</p>}
         {entry.derivedFrom === 'entered_salt' && <p className="muted">{uiText('Sodium shown from the salt you entered')}</p>}
+        {entry.sources.some(({ capture }) => capture === 'nutrition_recovery') && (
+          <p className="muted">{uiText('Read on a second AI pass. Check the package.')}</p>
+        )}
         <Evidence sources={entry.sources} />
         <details className="muted nutrient-info">
           <summary><Info size={14} aria-hidden="true" /> {uiText("About this nutrient")}</summary>

@@ -43,10 +43,15 @@ const microIds = new Set([
 ]);
 const isMicroRow = (row: Row) => microIds.has(row.id) || /^vitamin_/.test(row.id);
 
-function Evidence({ sources, catalogue }: { sources: { photo?: number; evidence: string }[]; catalogue?: boolean }) {
+function Evidence({ sources, catalogue }: { sources: { photo?: number; evidence: string; capture?: 'nutrition_recovery' }[]; catalogue?: boolean }) {
   const {t}=useLanguage();
+  const lines = sources.map(({ photo, evidence, capture }) => {
+    if (catalogue) return evidence;
+    const prefix = photo === undefined ? t('Entered by you') : `Photo ${photo}`;
+    return [prefix, capture && t('Read on a second AI pass. Check the package.'), evidence].filter(Boolean).join(' · ');
+  });
   return <ul className="comparison-evidence muted">
-    {[...new Set(sources.map(({ photo, evidence }) => catalogue ? evidence : `${photo === undefined ? t('Entered by you') : `Photo ${photo}`} · ${evidence}`))].map((line) => <li key={line}>{line}</li>)}
+    {[...new Set(lines)].map((line) => <li key={line}>{line}</li>)}
   </ul>;
 }
 

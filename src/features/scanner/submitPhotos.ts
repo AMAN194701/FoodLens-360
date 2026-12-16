@@ -72,6 +72,6 @@ export async function submitPhotos(files: File[], signal: AbortSignal): Promise<
     const reference = typeof payload?.reference === 'string' && /^[a-f0-9-]{36}$/.test(payload.reference) ? payload.reference : undefined;
     throw new AnalysisRequestError(message, retryAfter, reference);
   }
-  if (!isAnalysis(data)) throw new AnalysisRequestError('The analysis response could not be read. Please retry.');
+  if (!isAnalysis(data, files.length)) throw new AnalysisRequestError('The analysis response could not be read. Please retry.');
   return data;
 }

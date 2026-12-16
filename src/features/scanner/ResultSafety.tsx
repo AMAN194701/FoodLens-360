@@ -25,7 +25,6 @@ export function ResultSafety({ result, limited = false }: { result: LabelResult;
     !allAllergens.declared.some((entry) => entry.allergy === allergy));
   const dates = summary.safety.filter(({ field }) => field === 'expiry_date' || field === 'mfg_date');
   const disputedDate = result.conflicts.some(({ field }) => field === 'expiry_date');
-  const hasIngredientList = result.readings.some(({ field }) => field === 'ingredients');
   const allergenGap = !summary.declared && !ingredientDetected.length && !allAllergens.precautionary.length;
   const commercial = summary.warningGroups.commercial;
   const manual = result.source === 'manual' && result.manual;
@@ -41,9 +40,18 @@ export function ResultSafety({ result, limited = false }: { result: LabelResult;
       <div>
         <h4>{uiText("Allergens & package warnings")}</h4>
         {manualStatus && <p role="status"><strong>{uiText(manualStatus)}</strong></p>}
-        {important.length > 0 && <ul>{important.map((item) => (
-          <li key={`${item.field}:${item.value}`}><strong>{uiText(item.field === 'declared_allergens' ? 'Contains' : 'Possible traces or cross-contact')}:</strong> {manual ? item.value.split(', ').map((value) => uiText(value)).join(', ') : item.value} <span className="muted">· {manual ? uiText('Entered by you') : photoList([...new Set(item.sources.map(({ photo }) => photo))])}</span></li>
-        ))}</ul>}
+        {important.length > 0 && <ul>{important.map((item) => {
+          const declared = item.field === 'declared_allergens';
+          const matches = declared ? allAllergens.declared : allAllergens.precautionary;
+          const hasMatch = (group: typeof matches) => group.some(({ sources }) => sources.some(({ photo, evidence }) =>
+            item.sources.some((source) => source.photo === photo && source.evidence === evidence)));
+          const positive = hasMatch(matches) && !hasMatch(allAllergens.absenceClaims);
+          const label = manual || positive ? (declared ? 'Contains' : 'Possible traces or cross-contact') : 'Printed allergen statement (unverified)';
+          return <li key={`${item.field}:${item.value}`}><strong>{uiText(label)}:</strong> {manual ? item.value.split(', ').map((value) => uiText(value)).join(', ') : item.value} <span className="muted">· {manual ? uiText('Entered by you') : photoList([...new Set(item.sources.map(({ photo }) => photo))])}</span></li>;
+        })}</ul>}
+        {!manual && (allAllergens.absenceClaims.length > 0 || allAllergens.incomplete) && (
+          <p className="muted">{uiText('Allergy information is incomplete or unclear.')} {uiText('Check the original package.')}</p>
+        )}
         {ingredientDetected.length > 0 && (
           <p><strong>{manual ? uiText('Direct matches in ingredients') : 'Detected in ingredients'}:</strong> {ingredientDetected.map(({ allergy, sources }) => `${uiText(allergyLabels[allergy])} (${[...new Set(sources.flatMap((s) => s.terms))].join(', ')})`).join(', ')} <span className="muted">· {manual ? uiText('Entered by you') : photoList([...new Set(ingredientDetected.flatMap(({ sources }) => sources.map((s) => s.photo)))])}</span></p>
         )}
@@ -51,9 +59,7 @@ export function ResultSafety({ result, limited = false }: { result: LabelResult;
           <p className="muted">No separate allergen declaration box was read. Check the original package for other allergens or cross-contact.</p>
         )}
         {!manual && allergenGap && (
-          <p>{hasIngredientList && !allAllergens.incomplete
-            ? 'No separate allergen declaration box was read; none of the 14 tracked allergens matched the readable ingredients. Check the original package.'
-            : uiText('Allergens not assessed. Check the original package.')}</p>
+          <p>{uiText('Allergens not assessed. Check the original package.')}</p>
         )}
         {summary.warningGroups.safety.length > 0 && (
           <ul>{summary.warningGroups.safety.map(({ label, reading }) => (

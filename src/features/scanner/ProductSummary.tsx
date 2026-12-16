@@ -49,6 +49,7 @@ export function ProductSummary({ result, order, imageUrl }: { result: LabelResul
       <div className="summary-guidance">
         <h4>{uiText(manual ? 'Nutrition guidance from your entries' : 'Should you buy it?')}</h4>
         <p>{uiText(manual ? 'Based on the label values you entered.' : summary.guidance)}</p>
+        {!manual && <p className="muted mt-1">{uiText('AI-transcribed label. Check the original package.')}</p>}
         {!manual && summary.missingInfo.length > 0 && (
           <p className="muted mt-1">Not visible in this scan: {summary.missingInfo.join(', ')}.</p>
         )}

@@ -1,4 +1,4 @@
-import { canonicalMeasureUnit, comparableBasis, nutritionBasisKey, nutritionBasisText } from './nutrition-basis.ts';
+import { canonicalMeasureUnit, comparableBasis, nutritionBasisKey, nutritionBasisText, unitScale } from './nutrition-basis.ts';
 import { normalized } from './label-text.ts';
 import type { Analysis, Reading } from './packaged-food.ts';
 import type { Nutrient } from './nutrients.ts';
@@ -28,13 +28,7 @@ export function deduplicateReadings(readings: Reading[]) {
     .flatMap((sources) => sources[0] ? [{ ...sources[0], sources }] : []);
 }
 
-const massUnits: Record<string, number> = { kg: 1000, g: 1, mg: 0.001, mcg: 0.000001, 'μg': 0.000001, ug: 0.000001 };
-
-export function unitScale(unit: string) {
-  const key = canonicalMeasureUnit(unit);
-  if (Object.hasOwn(massUnits, key)) return { dimension: 'mass', scale: massUnits[key] ?? 1 };
-  return { dimension: key, scale: 1 };
-}
+export { unitScale } from './nutrition-basis.ts';
 
 function measure(value: string, unit: string) {
   if (!/^\d+(?:\.\d+)?$/.test(value)) return;

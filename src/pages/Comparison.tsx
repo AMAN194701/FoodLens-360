@@ -117,6 +117,7 @@ export function Comparison() {
             <div className="min-w-0 flex-1">
               <h2>{name}</h2>
               {manual && <p className="muted">{uiText('Manual entry')}</p>}
+              {!manual && !product.source && <p className="muted">{uiText('AI-transcribed label. Check the original package.')}</p>}
               <p className="muted text-sm">{[brand,variant].filter(Boolean).join(' · ') || 'Brand unavailable'}</p>
               <p className="comparison-card-meta">{metaLine}</p>
               {match.status === 'scored' && <div className="mt-1"><StatusPill tone={manual ? 'warn' : match.score >= 70 ? 'good' : match.score >= 45 ? 'warn' : 'danger'}>Score {match.score}/100{manual && ` · ${uiText('Provisional')}`}</StatusPill></div>}

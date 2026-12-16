@@ -1,7 +1,8 @@
-import { declarationHeading, ingredientHeading, isPrecautionaryLabel, labelWord } from './allergen-language.ts';
+import { declarationHeading, ingredientHeading, isPrecautionaryLabel, isScopedAllergenDeclaration, labelWord } from './allergen-language.ts';
 import { barcodeDigits, isBarcode, matchProducts } from './product-match.ts';
 import type { PhotoIdentity } from './product-match.ts';
 import { asRecord, containsToken, normalized, readText } from './label-text.ts';
+import { evidenceTextKey, includesLabelText, isLabelEvidence, refersToPhoto } from './label-evidence.ts';
 import { enteredNutrient, extractNutrients, isNutrient, resolveNutrientConflicts } from './nutrients.ts';
 import type { Nutrient, NutrientConflict } from './nutrients.ts';
 import { canonicalMeasureUnit, enteredDecimal, saltToSodiumMg } from './nutrition-basis.ts';
@@ -75,9 +76,9 @@ function isField(value: unknown): value is Field {
   return typeof value === 'string' && Object.hasOwn(fieldLabels, value);
 }
 
-function ingredientReading(raw: unknown, photo: number) {
+function ingredientReading(raw: unknown, photo: number, fromProvider: boolean) {
   const block = readText(raw, 3500);
-  if (!block) return;
+  if (!block || (fromProvider && (!isLabelEvidence(block) || !ingredientHeading.test(block)))) return;
   const lines = block.split(/\n/);
   const section = lines.findIndex((line, index) => index > 0
     && (isPrecautionaryLabel(line) || (declarationHeading.test(line) && !/^contains\s+permitted/i.test(line.trim()))
@@ -107,7 +108,7 @@ function explicitAdditives(ingredients: Reading, readings: Reading[]) {
   return additives;
 }
 
-function parseReading(raw: unknown, photo: number | undefined, stored = false): Reading | undefined {
+function parseReading(raw: unknown, photo: number | undefined, stored = false, fromProvider = false): Reading | undefined {
   const item = asRecord(raw);
   if (!item || !isField(item.field)) return;
   const { field } = item;
@@ -119,6 +120,9 @@ function parseReading(raw: unknown, photo: number | undefined, stored = false): 
   const basis = printedBasis?.toLowerCase() === 'label' ? '' : printedBasis;
 
   if (!value || !evidence || unit === undefined || basis === undefined) return;
+  if (fromProvider && (photo === undefined || !refersToPhoto(item, photo)
+      || [value, evidence, unit, basis].some((text) => !isLabelEvidence(text))
+      || (field === 'precautionary_allergens' && !isPrecautionaryLabel(evidence)))) return;
   const quote = normalized(evidence);
   const heading = normalized(basis);
   if (heading && !quote.includes(heading)) return;
@@ -132,12 +136,22 @@ function parseReading(raw: unknown, photo: number | undefined, stored = false): 
     ? /(?:₹|rs\.?|inr)/i.test(valueEvidence)
     : (!unit || containsToken(valueEvidence, normalized(unit), '\\p{L}'));
   if (!unitCheck) return;
+  if (fromProvider && quantitative) {
+    const currency = unit.toLowerCase() === 'inr' || /^rs\.?$/i.test(unit) || unit === '₹';
+    const units = currency ? ['inr', 'rs', '₹'] : [unit];
+    if (!/^(?:\d+(?:[.,]\d+)*|\.\d+)$/.test(value)
+      || !units.some((token) => includesLabelText(valueEvidence, [value, token])
+        || (field === 'mrp' && includesLabelText(valueEvidence, [token, value])))) return;
+  }
+  if (fromProvider && field === 'additives'
+    && !/\b(?:ins\s*-?\s*\d{3,4}|e\s*\d{3,4}|additives?|preservatives?|emulsifiers?|rais(?:er|ing) agents?|colou?r(?:s|ing)?|sweeteners?|stabili[sz]ers?)\b|(?:योजक|परिरक्षक|ઉમેરણ|પરિરક્ષક)/iu.test(evidence)) return;
   if (quantitative && (!/\d/.test(value) || !unit)) return;
   if (field === 'mrp' && !/\bm\.?\s*r\.?\s*p\b|max(?:imum)?\.?\s*retail\s*price|अधिकतम खुदरा मूल्य|મહત્તમ છૂટક કિંમત/i.test(evidence)) return;
   if (field === 'expiry_date' && !/\b(?:exp(?:iry|iration|ires)?|best[\s-]+before|use[\s-]+by|b\.?\s*b\.?)\b/i.test(evidence)) return;
   if (field === 'mfg_date' && !/\b(?:mfg|mfd|pkd|manufactured|packed|date of (?:manufacture|packing))\b/i.test(evidence)) return;
   if (field === 'declared_allergens' && !stored && isPrecautionaryLabel(evidence)) return;
-  const unassessedDeclaration = field === 'declared_allergens' && !declarationHeading.test(evidence);
+  const unassessedDeclaration = field === 'declared_allergens'
+    && !(fromProvider ? isScopedAllergenDeclaration(evidence) : declarationHeading.test(evidence));
 
   if (field === 'marketing_claims' && /\b(?:not for (?:medicinal|medical|therapeutic) use|not intended to|not recommended for|not suitable for|not (?:a|to be used as a) substitute|warning|caution|may contain|allergen(?:s| information)?|keep out of reach|do not|consult (?:a |your )|store (?:in|at)|(?:serve|serving) suggestion|image (?:is )?for (?:representation|illustration)|for illustrative purposes)\b/i.test(value)) return;
 
@@ -146,13 +160,14 @@ function parseReading(raw: unknown, photo: number | undefined, stored = false): 
     .map((item: unknown) => readText(item, 350))
     .filter((item): item is string => !!item && containsToken(quote, normalized(item), '\\p{L}\\p{N}')) : [];
   const claimContext = field === 'marketing_claims' && context
-    ? { qualifiers: [...new Set(qualifiers)], uncertain: context.uncertain !== false }
+    ? { qualifiers: [...new Set(qualifiers)], uncertain: context.uncertain !== false
+      || (fromProvider && (!Array.isArray(context.qualifiers) || context.qualifiers.length !== qualifiers.length)) }
     : undefined;
   return { field, value, unit, basis, evidence, photo, ...(unassessedDeclaration && {allergenContext:'unassessed'}), ...(claimContext && { claimContext }) };
 }
 
 /** Withhold mismatches. Keep unconfirmed photos separate even after user confirmation. */
-export function normalizeAnalysis(raw: unknown, photoCount: number): Analysis {
+export function normalizeAnalysis(raw: unknown, photoCount: number, fromProvider = false): Analysis {
   const batch = asRecord(raw);
   if (!batch || !Array.isArray(batch.photos) || batch.photos.length !== photoCount
       || !relationships.some((status) => status === batch.relationship)) {
@@ -184,24 +199,42 @@ export function normalizeAnalysis(raw: unknown, photoCount: number): Analysis {
         const link = asRecord(entry);
         const evidence = readText(link?.evidence, 300);
         if (typeof link?.photo === 'number' && Number.isInteger(link.photo) && link.photo >= 1
-            && link.photo <= photoCount && link.photo !== item.photo && evidence) {
+            && link.photo <= photoCount && link.photo !== item.photo && evidence
+            && (!fromProvider || (isLabelEvidence(evidence) && evidenceTextKey(evidence).split(' ').length >= 3))) {
           links.push({ photo: link.photo, evidence });
         }
       }
     }
     if (quality !== 'readable') issues.push({ photo: item.photo, quality });
-    const nutrients = extractNutrients(item, item.photo);
-    const ingredients = ingredientReading(item.ingredientsEvidence, item.photo);
+    if (fromProvider && quality === 'unreadable') {
+      photos.push({ photo: item.photo, readings, links: [], nutrients: [] });
+      continue;
+    }
+    const nutrients = extractNutrients(item, item.photo, fromProvider);
+    let ingredients = ingredientReading(item.ingredientsEvidence, item.photo, fromProvider);
     for (const observation of item.observations) {
       const entry = asRecord(observation);
       const reading = parseReading(entry?.field === 'declared_allergens' && typeof entry.evidence === 'string' && isPrecautionaryLabel(entry.evidence)
-        ? { ...entry, field: 'precautionary_allergens' } : observation, item.photo);
+        ? { ...entry, field: 'precautionary_allergens' } : observation, item.photo, false, fromProvider);
+      if (fromProvider && reading?.field === 'ingredients') {
+        ingredients ??= ingredientReading(reading.evidence, item.photo, true);
+        continue;
+      }
       if (reading && !(ingredients && reading.field === 'ingredients')) readings.push(reading);
     }
     if (ingredients) readings.push(ingredients, ...explicitAdditives(ingredients, readings));
     photos.push({ photo: item.photo, readings, links, nutrients });
   }
 
+  // A model-supplied one-sided link alone does not justify combining two photos.
+  // Compare against a snapshot so filtering cannot change later reciprocity checks.
+  if (fromProvider) {
+    const linksByPhoto = new Map(photos.map(({ photo, links }) => [photo, links]));
+    for (const image of photos) {
+      image.links = image.links.filter((link) => linksByPhoto.get(link.photo)?.some((reverse) =>
+        reverse.photo === image.photo && evidenceTextKey(reverse.evidence) === evidenceTextKey(link.evidence)));
+    }
+  }
   const relationship = matchProducts(photos);
   if (relationship === 'different_products' || multipleInFrame || (photoCount === 1 && different)) {
     return { status: 'different_products', issues };
@@ -372,23 +405,25 @@ function sameJson(left: unknown, right: unknown): boolean {
     && keys.every((key) => Object.hasOwn(b, key) && sameJson(a[key], b[key]));
 }
 
-export function isAnalysis(value: unknown): value is Analysis {
+export function isAnalysis(value: unknown, photoCount = maxPhotos): value is Analysis {
+  const photoRef = (entry: unknown): entry is number => validPhoto(entry) && entry <= photoCount;
   const result = asRecord(value);
   if (result?.source === 'manual') {
     const expected = analyzeManualLabel(result.manual);
     return !!expected && sameJson(result, expected);
   }
   if (result?.source !== undefined || result?.manual !== undefined) return false;
-  if (!result || !Array.isArray(result.issues) || !result.issues.every((entry: unknown) => {
+  if (!Number.isInteger(photoCount) || photoCount < 1 || photoCount > maxPhotos
+    || !result || !Array.isArray(result.issues) || !result.issues.every((entry: unknown) => {
     const issue = asRecord(entry);
-    return validPhoto(issue?.photo) && qualities.slice(1).some((quality) => quality === issue?.quality);
+    return photoRef(issue?.photo) && qualities.slice(1).some((quality) => quality === issue?.quality);
   })) return false;
   if (result.status === 'different_products' || result.status === 'unreadable') return true;
-  if (result.status === 'success') return validReadings(result)
+  if (result.status === 'success') return validReadings(result, photoRef)
     && (result.userConfirmed === undefined || typeof result.userConfirmed === 'boolean')
     && (result.photoSources === undefined || (Array.isArray(result.photoSources) && result.photoSources.every((entry: unknown) => {
       const source = asRecord(entry);
-      return validPhoto(source?.photo) && typeof source?.readingCount === 'number' && typeof source?.nutrientCount === 'number';
+      return photoRef(source?.photo) && typeof source?.readingCount === 'number' && typeof source?.nutrientCount === 'number';
     })))
     && (result.summaryOrder === undefined || (Array.isArray(result.summaryOrder) && result.summaryOrder.length <= 12
       && result.summaryOrder.every((id) => typeof id === 'string' && /^amount-\d{1,5}$/.test(id))));
@@ -396,9 +431,9 @@ export function isAnalysis(value: unknown): value is Analysis {
   const seen = new Set<number>();
   return result.sources.every((entry: unknown) => {
     const source = asRecord(entry);
-    if (!validPhoto(source?.photo) || seen.has(source.photo)) return false;
+    if (!photoRef(source?.photo) || seen.has(source.photo)) return false;
     seen.add(source.photo);
-    return validReadings(source, source.photo);
+    return validReadings(source, photoRef, source.photo);
   });
 }
 
@@ -406,13 +441,14 @@ function validPhoto(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= maxPhotos;
 }
 
-function validReadings(result: Record<string, unknown>, photo?: number) {
+function validReadings(result: Record<string, unknown>, photoRef: (entry: unknown) => entry is number, photo?: number) {
   const validReading = (entry: unknown) => {
     const reading = asRecord(entry);
-    return reading && validPhoto(reading.photo) && (photo === undefined || reading.photo === photo)
+    return reading && photoRef(reading.photo) && (photo === undefined || reading.photo === photo)
       && (() => {
         const parsed = parseReading(reading, reading.photo, true);
-        if (!parsed || (reading.allergenContext!==undefined && reading.allergenContext!==parsed.allergenContext)) return false;
+        if (!parsed || (reading.allergenContext !== undefined && (reading.allergenContext !== 'unassessed'
+          || parsed.field !== 'declared_allergens'))) return false;
         const context = asRecord(reading.claimContext);
         return reading.claimContext === undefined || (!!parsed.claimContext && !!context
           && typeof context.uncertain === 'boolean' && context.uncertain === parsed.claimContext.uncertain
@@ -420,7 +456,7 @@ function validReadings(result: Record<string, unknown>, photo?: number) {
           && context.qualifiers.every((text, index) => text === parsed.claimContext?.qualifiers[index]));
       })();
   };
-  const validNutrient = (entry: unknown) => isNutrient(entry, (source) => validPhoto(source) && (photo === undefined || source === photo));
+  const validNutrient = (entry: unknown) => isNutrient(entry, (source) => photoRef(source) && (photo === undefined || source === photo));
   return Array.isArray(result.nutrients) && result.nutrients.every(validNutrient)
     && Array.isArray(result.nutrientConflicts) && result.nutrientConflicts.every((entry: unknown) => {
       const conflict = asRecord(entry);
