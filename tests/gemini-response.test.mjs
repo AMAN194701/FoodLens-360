@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { BodyLimitError } from '../worker/bounded-body.ts';
 import { dispatchGemini, GeminiQuotaError } from '../worker/gemini-dispatch.ts';
 
-const stages = { extract: 1048576, recover: 524288, summary: 16384, coach: 24000, planner: 32000 };
+const stages = { extract: 1048576, recover: 524288, summary: 16384, planner: 32000 };
 const failureLimit = 32768;
 const init = () => ({ body: '{}', signal: new AbortController().signal });
 function ledger(events) {
@@ -39,12 +39,18 @@ for (const [stage, limit] of Object.entries(stages)) {
   });
 }
 
+test('provider response accepts the exact byte ceiling', async () => {
+  const text = JSON.stringify({ synthetic: true }).padEnd(stages.summary, ' ');
+  const send = async () => new Response(text);
+  assert.deepEqual(await dispatchGemini('summary', 'synthetic', send, init(), response => response.json()), { synthetic: true });
+});
+
 test('oversized declared response is discarded and bounded JSON still parses', async () => {
   let cancelled = false;
-  const send = async () => streaming(1, { headers: { 'Content-Length': '24001' } }, () => { cancelled = true; });
-  await assert.rejects(dispatchGemini('coach', 'synthetic', send, init(), async () => assert.fail('must not parse')), BodyLimitError);
+  const send = async () => streaming(1, { headers: { 'Content-Length': '16385' } }, () => { cancelled = true; });
+  await assert.rejects(dispatchGemini('summary', 'synthetic', send, init(), async () => assert.fail('must not parse')), BodyLimitError);
   assert.equal(cancelled, true);
-  assert.deepEqual(await dispatchGemini('coach', 'synthetic', async () => Response.json({ synthetic: true }), init(), response => response.json()),
+  assert.deepEqual(await dispatchGemini('summary', 'synthetic', async () => Response.json({ synthetic: true }), init(), response => response.json()),
     { synthetic: true });
 });
 

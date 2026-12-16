@@ -16,7 +16,7 @@ type Active = { count:number; next:number|null };
 
 const cleanupInterval=300_000;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const routes=['scan','coach','planner'];
+const routes=['scan','planner'];
 const stages=Object.keys(stageTimeouts) as GeminiStage[];
 const validId=(id:unknown):id is string=>typeof id==='string' && uuid.test(id);
 const failure=(status:number,retryAfter?:number)=>Response.json({retryAfter},{status});

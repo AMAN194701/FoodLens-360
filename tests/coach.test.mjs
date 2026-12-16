@@ -23,73 +23,46 @@ test('disabled chat history cannot restore messages',()=>{
 });
 
 import { coachHistoryKey } from '../src/features/coach/history.ts';
-import { coachTurn, questionPayload } from '../src/features/coach/orchestration.ts';
+import { coachTurn } from '../src/features/coach/orchestration.ts';
 import { answerWithEvidence, boundedAnswer } from '../src/features/coach/evidence.ts';
-import { handleCoach } from '../worker/coach.ts';
+import { handleRequest } from '../worker/index.ts';
 import { fixtureContext, fixtureDate, benchmarkCases } from './coach-fixtures.mjs';
 
-const request = (input, headers={}) => new Request('https://foodlens.test/api/coach',{method:'POST',
-  headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(input)});
-const question={question:'What does INS 102 mean?',tools:['ingredient','education']};
-const mocked = (data) => Response.json({candidates:[{content:{parts:[{text:JSON.stringify(data)}]}}]});
-
-test('Worker enforces the allowlist, request limits, same origin and upstream quota',async()=>{
-  const noSend=()=>{throw new Error('Provider should not be called');};
-  assert.equal((await handleCoach(request(question,{Origin:'https://other.test'}),'redacted',noSend,()=>0)).status,403);
-  assert.equal((await handleCoach(request({ ...question, privateNotes:'x'.repeat(4200) }),'redacted',noSend,()=>0)).status,413);
-  assert.equal((await handleCoach(request(question),undefined,noSend,()=>0)).status,503);
-  const limited=await handleCoach(request(question),'redacted',noSend,()=>21);
-  assert.equal(limited.status,429);
-  assert.equal(limited.headers.get('Retry-After'),'21');
-  const upstream=await handleCoach(request(question),'redacted',async()=>new Response(null,{status:429}),()=>0);
-  assert.equal(upstream.status,429);
-  assert.equal(upstream.headers.get('Retry-After'),'60');
-  assert.equal((await handleCoach(request(question),'redacted',async()=>mocked({tool:'diary',style:'brief'}),()=>0)).status,502);
-  const result=await handleCoach(request(question),'redacted',async()=>mocked({tool:'ingredient',style:'details'}),()=>0);
-  assert.deepEqual(await result.json(),{tool:'ingredient',style:'details'});
+test('the retired Worker endpoint rejects typed questions before admission or provider dispatch',async()=>{
+  const noSend=()=>assert.fail('Retired endpoint attempted to dispatch');
+  const noQuota={idFromName:()=>assert.fail('Retired endpoint requested a quota lease')};
+  for (const method of ['GET','POST']) {
+    const options={method, headers:{'Content-Type':'application/json'}};
+    if (method==='POST') options.body=JSON.stringify({question:'Synthetic private text',tools:['education']});
+    const input=new Request('https://foodlens.test/api/coach',options);
+    const result=await handleRequest(input,{GEMINI_API_KEY:'synthetic',GEMINI_ENABLED:'true',GEMINI_QUOTA:noQuota},noSend);
+    assert.equal(result.status,404);
+    assert.doesNotMatch(await result.text(),/Synthetic private text/);
+  }
 });
 
-test('consent gates sending and request contains no household records, prior conversations or account identifiers',async()=>{
+test('legacy question handling keeps evidence and urgent guidance on-device',async()=>{
   const context=fixtureContext();
-  assert.equal(questionPayload(question.question,false,context),undefined);
-  let count=0;
-  const send=async (_url, init)=>{
-    count++;
-    assert.equal(init.credentials,'omit');
-    const payload=JSON.parse(init.body);
-    assert.deepEqual(Object.keys(payload),['question','tools']);
-    assert.doesNotMatch(init.body,/Household|private-id|Private|product_name|previous turn/);
-    return Response.json({tool:'ingredient',style:'brief'});
-  };
-  await coachTurn(question.question,context,{send});
-  assert.equal(count,0);
-  await coachTurn(question.question,context,{send,consent:true,previous:{question:'previous turn',tool:'diary'}});
-  assert.equal(count,1);
-  const safety=await coachTurn('My throat is closing after eating',context,{send,consent:true});
+  const turn=await coachTurn('What does INS 102 mean?',context,{previous:{question:'previous turn',tool:'ingredient'}});
+  assert.equal(turn.ai,false);
+  assert.match(turn.result.answer,/tartrazine/i);
+  const safety=await coachTurn('My throat is closing after eating',context);
   assert.match(safety.result.answer,/emergency number/);
-  assert.equal(count,1);
+  assert.equal(safety.ai,false);
 });
 
-test('adversarial model responses cannot supply evidence or trigger a second tool call',async()=>{
-  let count=0;
-  const turn=await coachTurn('What does INS 102 mean?',{}, {consent:true,send:async()=>{
-    count++;
-    return Response.json({tool:'ingredient',style:'brief',answer:'999 g',url:'https://invalid.test'});
-  }});
-  assert.equal(count,1);
+test('local question evidence keeps answers and references bounded',async()=>{
+  const turn=await coachTurn('What does INS 102 mean?',{});
   assert.equal(turn.ai,false);
-  assert.match(turn.notice,/local answer/);
   assert.match(turn.result.answer,/tartrazine/i);
   assert.doesNotMatch(JSON.stringify(turn.result),/999 g|invalid.test/);
   assert.deepEqual(boundedAnswer({answer:'test',sources:[{title:'bad',url:'javascript:alert(1)'}]}).sources,[]);
 });
 
-test('returns local evidence on quota or network failure and propagates user cancellation',async()=>{
-  const limited=await coachTurn('What is dietary fibre?',{}, {consent:true,send:async()=>new Response(null,{status:429,headers:{'Retry-After':'42'}})});
-  assert.equal(limited.retryAfter,42);
-  assert.match(limited.result.answer,/bowel movements/);
-  const failed=await coachTurn('What is dietary fibre?',{}, {consent:true,send:async()=>{throw new Error('Offline');}});
-  assert.equal(failed.ai,false);
+test('legacy question handling returns local evidence and propagates cancellation',async()=>{
+  const turn=await coachTurn('What is dietary fibre?',{});
+  assert.equal(turn.ai,false);
+  assert.match(turn.result.answer,/bowel movements/);
   const controller=new AbortController();
   controller.abort();
   await assert.rejects(coachTurn('What is dietary fibre?',{}, {signal:controller.signal}),{name:'AbortError'});

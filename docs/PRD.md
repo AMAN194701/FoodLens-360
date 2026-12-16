@@ -9,7 +9,7 @@ FoodLens 360 helps shoppers compare packaged foods and understand their labels. 
 | Feature | Expected behavior |
 | --- | --- |
 | Packaged scanning | Capture barcode digits in a label photo when visible. Catalog lookup is planned. Confirm variant and pack size, allow a label photo or manual entry, and review extracted fields before accepting them. |
-| Packaged label photo analysis | Submit up to five JPEG, PNG or WebP photos of one packaged product after seeing the Gemini disclosure. Explain when a photo is damaged, exceeds the upload limits or needs a retry. Show readable label transcriptions with units, serving bases, and source photos. Mark unsupported fields unknown. Ask for separate scans when product identities conflict. Offer confirmation for uncertain matches and keep those readings separate by photo. |
+| Packaged label photo analysis | Submit up to five JPEG, PNG or WebP photos of one packaged product after seeing the Gemini disclosure. Strip filenames and identifying metadata before provider processing. Explain when a photo is damaged, exceeds the upload limits or needs a retry. Show readable label transcriptions with units, serving bases, and source photos. Mark unsupported fields unknown. Ask for separate scans when product identities conflict. Offer confirmation for uncertain matches and keep those readings separate by photo. |
 | Consumer result summary | Show concise, rule-based guidance and a basis-aware verdict using readable label evidence, with allergens and package warnings visible above the responsive nutrition and ingredient detail panels. Deduplicate matching evidence and flag conflicts. Offer clearly labeled portion calculations when the printed basis and serving size support them. |
 | Nutrition analysis | Show every readable declared nutrient, grouped by category, with its printed amount, units, basis, and evidence. Keep printed RDA percentages separate from amounts. Ask for a clearer label photo when no amount can be read. Preserve bases for future portion calculations. |
 | Ingredient Intelligence | Explain recognized ingredients and additive codes with cited references, reference dates, and original label evidence. Flag unknowns and avoid inferring dose or safety from names. |
@@ -58,7 +58,7 @@ Phase 9 supports verified email accounts, recovery, separate guest and account w
 
 ## Nutrition Coach
 
-Phase 13 redesigns AI Nutrition Coach into a Personalized Nutrition & Meal Planner (`POST /api/planner`) with local allergy, diet, cooking-setup, minor-age, and clinical-review enforcement, optional consent-gated Gemini variety scheduling over pre-filtered safe meal IDs, and workspace-scoped local plan storage. [Coach and planner architecture](AI_NUTRITION_COACH.md)
+Phase 13 redesigns AI Nutrition Coach into a Personalized Nutrition & Meal Planner (`POST /api/planner`) with local allergy, diet, cooking-setup, minor-age, and clinical-review enforcement, optional consent-gated Gemini variety scheduling over pre-filtered catalogue IDs and meal slots, and workspace-scoped local plan storage. [Coach and planner architecture](AI_NUTRITION_COACH.md)
 
 ## Multilingual and offline use
 

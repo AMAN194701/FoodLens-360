@@ -45,7 +45,7 @@ try {
     assert.match(result.type,/text\/html/,path);
   }
   for (const [path,method,status] of [
-    ['/api/packaged-food/analyze','POST',503],['/api/packaged-food/catalogue','GET',400],['/api/coach','GET',405],['/api/planner','GET',405],['/api/missing','GET',404],
+    ['/api/packaged-food/analyze','POST',503],['/api/packaged-food/catalogue','GET',400],['/api/coach','GET',404],['/api/coach','POST',404],['/api/planner','GET',405],['/api/missing','GET',404],
   ]) {
     const result=await get(path,method,method==='GET');
     assert.equal(result.status,status,path);

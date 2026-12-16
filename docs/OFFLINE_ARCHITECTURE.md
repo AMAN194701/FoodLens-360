@@ -11,7 +11,7 @@ After a successful first online visit, FoodLens can reopen the public applicatio
 | Manual label entry in Food Scanner | Yes, including local analysis and saving to history | Initial application download and updates |
 | Product comparison and grocery optimization | Yes, from saved results and prices, or new manual label entries in Comparison | Extraction from new photos or catalogue discovery |
 | Alternatives | Saved scans and eligible cached category records, with source and retrieval date | Broader Open Food Facts lookup |
-| Nutrition Coach | Supported local questions and locally available evidence | Optional Gemini question interpretation |
+| Nutrition Coach | Local meal planning, dietary and allergy filtering, and saved plans | Optional consent-gated Gemini schedule ordering |
 | Camera, photo upload and pending drafts | Yes on capable secure-context browsers | Submission of a pending scan for Gemini analysis |
 | Account registration, login, verification, recovery and synchronization | Local changes remain on the device | Supabase requests and current authentication |
 | External source pages and product images | Depend on the external service or browser cache | New external content |

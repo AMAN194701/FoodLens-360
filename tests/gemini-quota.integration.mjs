@@ -1,6 +1,7 @@
 // Runs the production Worker and its SQLite Durable Object in local workerd.
 // All outbound requests are intercepted. Only the synthetic Gemini response is served.
-import { jpegBytes, pngBytes, webpBytes } from './image-fixtures.mjs';
+import { extendedWebpBytes, jpegBytes, jpegImageDescription, pngBytes, pngPixelsOnly, pngWithImageDescription,
+  syntheticImageNote, webpBytes } from './image-fixtures.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -32,13 +33,16 @@ const photo={photo:1,quality:'readable',match:'same_product',identityEvidence:''
 ]};
 const nutrientStatements=[['Protein','20','g'],['Fibre','12','g'],['Added sugars','2','g'],['Sodium','110','mg'],['Energy','400','kcal']]
   .map(([name,amount,unit])=>({name,amount,unit,basis:'Per 100 g',evidence:`${name} ${amount} ${unit} Per 100 g`}));
-const stageByTokens={16000:'extract',8000:'recover',200:'summary',160:'coach',1200:'planner'};
+const stageByTokens={16000:'extract',8000:'recover',200:'summary',1200:'planner'};
 
 function dispatchFixtures(calls,{recover429=false,hold,extractComplete=false,respond}={}) {
   return {type:'fetcher',async handler(request) {
     assert.equal(new URL(request.url).origin,provider);
     assert.equal(new URL(request.url).pathname,`/v1beta/models/${model}:generateContent`);
     assert.equal(request.headers.get('x-goog-api-key'),secret);
+    for (const name of ['Authorization','Cookie','CF-Connecting-IP','X-Forwarded-For','Referer']) {
+      assert.equal(request.headers.get(name),null);
+    }
     const data=await request.json();
     const stage=stageByTokens[data.generationConfig.maxOutputTokens];
     assert.ok(stage);
@@ -50,7 +54,6 @@ function dispatchFixtures(calls,{recover429=false,hold,extractComplete=false,res
     if (stage==='recover') return recover429 ? Response.json({error:{details:[{retryDelay:'12s'}]}},{status:429})
       : envelope({photos:[{photo:1,nutrientStatements}]});
     if (stage==='summary') return envelope({ids:JSON.parse(data.contents[0].parts[0].text).map(({id})=>id)});
-    if (stage==='coach') return envelope({tool:'education',style:'brief'});
     const input=JSON.parse(data.contents[0].parts[0].text);
     return envelope({days:weekDays.map(day=>({day,mealIds:input.permittedMeals.slice(0,input.mealsPerDay).map(({id})=>id)}))});
   }};
@@ -82,7 +85,7 @@ function post(edge,path,ip='192.0.2.10',files=[['image/jpeg',jpegBytes]],close=t
     const form=Buffer.concat(close ? [...body,Buffer.from(`--${boundary}--\r\n`)] : body);
     return edge.fetch(`${origin}/api/packaged-food/analyze`,{method:'POST',headers,body:form});
   }
-  const payload=path==='coach' ? {question:'What is fibre?',tools:['education']} : buildPlannerApiPayload(defaultIntake());
+  const payload=buildPlannerApiPayload(defaultIntake());
   return edge.fetch(`${origin}/api/${path}`,{method:'POST',headers,body:JSON.stringify(payload)});
 }
 
@@ -92,10 +95,10 @@ async function directory(t) {
   return root;
 }
 
-test('five stages share the production ledger across Workers and persist counters across runtime restart',async t=>{
+test('four active stages share the production ledger across Workers and persist counters across runtime restart',async t=>{
   const root=await directory(t);
   const calls=[];
-  const limits={...policy,project:caps({day:6})};
+  const limits={...policy,project:caps({day:5})};
   const transport=dispatchFixtures(calls);
   let app=await start(root,limits,transport);
   try {
@@ -104,12 +107,11 @@ test('five stages share the production ledger across Workers and persist counter
     const result=await scan.json();
     assert.ok(result.nutrients.length);
     assert.ok(result.summaryOrder?.length);
-    assert.equal((await post(app.b,'coach')).status,200);
     assert.equal((await post(app.a,'planner')).status,200);
-    assert.deepEqual(calls,['extract','recover','summary','coach','planner']);
+    assert.deepEqual(calls,['extract','recover','summary','planner']);
     const db=await app.db();
     const rows=await db.exec('SELECT scope,kind,used FROM counters');
-    assert.equal(rows.find(row=>row.scope==='project' && row.kind==='day').used,5);
+    assert.equal(rows.find(row=>row.scope==='project' && row.kind==='day').used,4);
     const encoded=JSON.stringify(rows);
     assert.match(encoded,/client:[a-f0-9]{64}/);
     assert.doesNotMatch(encoded,/192\.0\.2\.10|synthetic-provider-secret|What is fibre|Synthetic cereal|inlineData/);
@@ -119,7 +121,7 @@ test('five stages share the production ledger across Workers and persist counter
     assert.equal(optional.status,429);
     assert.ok(Number(optional.headers.get('Retry-After'))>0);
     assert.equal((await post(app.b,'scan')).status,200);
-    assert.deepEqual(calls,['extract','recover','summary','coach','planner','extract']);
+    assert.deepEqual(calls,['extract','recover','summary','planner','extract']);
     assert.equal((await post(app.a,'scan')).status,429);
   } finally {await app.runtime.dispose();}
 });
@@ -134,28 +136,29 @@ test('concurrent callers cannot overspend the last model slot or the per-client 
     models:{[model]:caps({minute:2,day:2,concurrent:2})}};
   const app=await start(root,limits,dispatchFixtures(calls,{hold:()=>{entered();return hold;}}));
   try {
-    const first=post(app.a,'coach','192.0.2.20');
-    await Promise.race([active,first.then(async response=>assert.fail(`Coach completed before reaching the mock: ${response.status} ${await response.text()}`))]);
+    const first=post(app.a,'planner','192.0.2.20');
+    await Promise.race([active,first.then(async response=>assert.fail(`Planner completed before reaching the mock: ${response.status} ${await response.text()}`))]);
     const replies=await Promise.all([
-      post(app.b,'coach','192.0.2.20'),post(app.b,'coach','192.0.2.30'),post(app.a,'planner','192.0.2.50'),
+      post(app.b,'planner','192.0.2.20'),post(app.b,'planner','192.0.2.30'),post(app.a,'planner','192.0.2.50'),
     ]);
     assert.deepEqual(replies.map(response=>response.status),[429,429,429]);
-    assert.deepEqual(calls,['coach']);
+    assert.deepEqual(calls,['planner']);
     finish();
     assert.equal((await first).status,200);
     assert.equal((await post(app.b,'scan','192.0.2.30')).status,200);
-    assert.deepEqual(calls,['coach','extract']);
+    assert.deepEqual(calls,['planner','extract']);
   } finally {finish();await app.runtime.dispose();}
 });
 
-test('workerd rejects damaged uploads before reserving a provider call and forwards valid formats unchanged',async t=>{
+test('workerd rejects damaged uploads before reserving a provider call and preserves their valid encoded pixels',async t=>{
   const root=await directory(t);
   const calls=[];
   const files=[['image/jpeg',jpegBytes],['image/png',pngBytes],['image/webp',webpBytes]];
   const app=await start(root,policy,dispatchFixtures(calls,{extractComplete:true,respond(stage,data){
     if (stage!=='extract') return;
     const sent=data.contents[0].parts.filter(part=>part.inlineData).map(({inlineData})=>[inlineData.mimeType,inlineData.data]);
-    assert.deepEqual(sent,files.map(([type,bytes])=>[type,bytes.toString('base64')]));
+    assert.deepEqual(sent,[['image/jpeg',jpegBytes],['image/png',pngPixelsOnly],['image/webp',webpBytes]]
+      .map(([type,bytes])=>[type,bytes.toString('base64')]));
     return envelope({relationship:'same_product',photos:files.map((_,index)=>({...photo,photo:index+1,nutrientStatements}))});
   }}));
   try {
@@ -170,11 +173,55 @@ test('workerd rejects damaged uploads before reserving a provider call and forwa
   } finally {await app.runtime.dispose();}
 });
 
+test('workerd forwards only sanitized images and minimal structured scheduling inputs',async t=>{
+  const root=await directory(t);
+  const calls=[];
+  const metadataJpeg=Buffer.concat([jpegBytes.subarray(0,2),jpegImageDescription(),jpegBytes.subarray(2)]);
+  const files=[['image/jpeg',metadataJpeg],['image/png',pngWithImageDescription()],['image/webp',extendedWebpBytes]];
+  const validPlanner=buildPlannerApiPayload(defaultIntake());
+  const app=await start(root,policy,dispatchFixtures(calls,{respond(stage,data){
+    const parts=data.contents[0].parts;
+    if (stage==='extract' || stage==='recover') {
+      const received=parts.filter(part=>part.inlineData).map(({inlineData})=>Buffer.from(inlineData.data,'base64'));
+      assert.equal(received.length,3);
+      assert.deepEqual(received[0],jpegBytes);
+      assert.deepEqual(received[1],pngPixelsOnly);
+      assert.equal(received[2].includes('synthetic-fixture'),false);
+      assert.equal(received.some(bytes=>bytes.includes(syntheticImageNote)),false);
+      assert.equal(received[2][20],0);
+      if (stage==='extract') return envelope({relationship:'same_product',photos:files.map((_,i)=>({...photo,photo:i+1}))});
+      return;
+    }
+    const payload=JSON.parse(parts[0].text);
+    if (stage==='summary') {
+      for (const point of payload) assert.deepEqual(Object.keys(point),['id','kind']);
+    } else {
+      assert.deepEqual(Object.keys(payload),['mealsPerDay','permittedMeals']);
+      assert.deepEqual(payload.permittedMeals.map(({id})=>({id})),validPlanner.permittedMeals);
+      for (const meal of payload.permittedMeals) assert.deepEqual(Object.keys(meal),['id','slot']);
+    }
+  }}));
+  const postPrivate=(path,body)=>app.a.fetch(`${origin}/api/${path}`,{method:'POST',headers:{
+    'CF-Connecting-IP':'192.0.2.10','Content-Type':'application/json','Cookie':'synthetic_session=marker',
+    'Authorization':'Bearer synthetic-account-token',
+  },body:JSON.stringify(body)});
+  try {
+    assert.equal((await postPrivate('coach',{question:syntheticImageNote,tools:['education']})).status,404);
+    const invalid=await postPrivate('planner',{...validPlanner,availableFoods:[syntheticImageNote]});
+    assert.equal(invalid.status,400);
+    assert.doesNotMatch(await invalid.text(),/synthetic-image-note/);
+    assert.deepEqual(calls,[]);
+    assert.equal((await post(app.a,'scan',undefined,files)).status,200);
+    assert.equal((await postPrivate('planner',validPlanner)).status,200);
+    assert.deepEqual(calls,['extract','recover','summary','planner']);
+  } finally {await app.runtime.dispose();}
+});
+
 test('workerd bounds provider responses on every stage and keeps safe errors and optional scan fallbacks',async t=>{
   const root=await directory(t);
   const calls=[];
   let overflow;
-  const limit={extract:1048576,recover:524288,summary:16384,coach:24000,planner:32000};
+  const limit={extract:1048576,recover:524288,summary:16384,planner:32000};
   const app=await start(root,policy,dispatchFixtures(calls,{respond(stage){
     if (stage===overflow || (overflow==='error' && stage==='extract')) {
       return new Response('private mock content'.padEnd((overflow==='error' ? 32768 : limit[stage])+1,' '),
@@ -182,9 +229,9 @@ test('workerd bounds provider responses on every stage and keeps safe errors and
     }
   }}));
   try {
-    for (const [stage,status] of [['extract',502],['error',502],['recover',200],['summary',200],['coach',502],['planner',502]]) {
+    for (const [stage,status] of [['extract',502],['error',502],['recover',200],['summary',200],['planner',502]]) {
       overflow=stage;
-      const route=stage==='coach' || stage==='planner' ? stage : 'scan';
+      const route=stage==='planner' ? stage : 'scan';
       const response=await post(app.a,route);
       assert.equal(response.status,status,stage);
       const result=await response.json();
@@ -210,7 +257,7 @@ test('quota cooldown suppresses summary and other routes, then operator shutdown
   try {
     assert.equal((await post(app.a,'scan')).status,200);
     assert.deepEqual(calls,['extract','recover']);
-    const cooled=await post(app.b,'coach');
+    const cooled=await post(app.b,'planner');
     assert.equal(cooled.status,429);
     assert.ok(Number(cooled.headers.get('Retry-After'))<=12);
     assert.equal((await app.a.fetch(`${origin}/api/quota/control`,{method:'POST',body:'{"halted":true}'})).status,404);
@@ -222,7 +269,7 @@ test('quota cooldown suppresses summary and other routes, then operator shutdown
     const db=await app.db();
     await db.exec('UPDATE control SET cooldown=0');
     assert.equal((await app.ledger('control',{halted:false})).status,204);
-    assert.equal((await post(app.a,'coach')).status,200);
+    assert.equal((await post(app.a,'planner')).status,200);
   } finally {await app.runtime.dispose();}
 });
 
@@ -232,13 +279,13 @@ test('SQLite request expiry, daily client allowance, and rolling minute allowanc
   const app=await start(root,limits,dispatchFixtures([]));
   const client='a'.repeat(64);
   const id=randomUUID();
-  const next=()=>app.ledger('admit',{id:randomUUID(),client,route:'coach',model});
+  const next=()=>app.ledger('admit',{id:randomUUID(),client,route:'planner',model});
   try {
-    assert.equal((await app.ledger('admit',{id,client,route:'coach',model})).status,200);
+    assert.equal((await app.ledger('admit',{id,client,route:'planner',model})).status,200);
     assert.equal((await next()).status,429);
     const db=await app.db();
     await db.exec("UPDATE leases SET until=0 WHERE id=?",id);
-    assert.equal((await app.ledger('reserve',{id:randomUUID(),request:id,model,stage:'coach'})).status,503);
+    assert.equal((await app.ledger('reserve',{id:randomUUID(),request:id,model,stage:'planner'})).status,503);
     assert.equal((await next()).status,429);
     await db.exec("UPDATE counters SET until=0 WHERE kind='minute' AND scope=?",`client:${client}`);
     assert.equal((await next()).status,200);
@@ -289,7 +336,7 @@ test('measure warm metered overhead with a synthetic one-call request',async t=>
       const order=i%2 ? [['baseline',unmetered],['metered',app.a]] : [['metered',app.a],['baseline',unmetered]];
       for (const [mode,edge] of order) {
         const before=performance.now();
-        const reply=await post(edge,'coach',`192.0.2.${i+100}`);
+        const reply=await post(edge,'planner',`192.0.2.${i+100}`);
         assert.equal(reply.status,200);
         await reply.json();
         if (i>=5) measurements[mode].push(performance.now()-before);
@@ -297,6 +344,6 @@ test('measure warm metered overhead with a synthetic one-call request',async t=>
     }
     const median=(samples)=>[...samples].sort((a,b)=>a-b)[Math.floor(samples.length/2)];
     const baselineMs=median(measurements.baseline), meteredMs=median(measurements.metered);
-    t.diagnostic(`Loopback mocked Coach, 5 warmups and 20 paired samples: unmetered median ${baselineMs.toFixed(2)} ms, metered median ${meteredMs.toFixed(2)} ms, median difference ${(meteredMs-baselineMs).toFixed(2)} ms.`);
+    t.diagnostic(`Loopback mocked Planner, 5 warmups and 20 paired samples: unmetered median ${baselineMs.toFixed(2)} ms, metered median ${meteredMs.toFixed(2)} ms, median difference ${(meteredMs-baselineMs).toFixed(2)} ms.`);
   } finally {await baseline.dispose();await app.runtime.dispose();}
 });

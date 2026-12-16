@@ -7,29 +7,13 @@ The AI Nutrition Coach guides shoppers and households through a structured 3-ste
 1. **Interactive Questionnaire & Profile Reuse**: Pre-fills goals, dietary preferences, and food allergies from the active Household Profile in `ProfileProvider` while keeping all preferences editable and optional biometrics skippable.
 2. **Food Availability & Packaged Scan Integration**: Lets users pick household staples across Indian categories (grains, pulses, dairy, produce, nuts/seeds, eggs, meat/fish), add custom foods, and attach compatible saved FoodLens packaged scans via `AskCoach`.
 3. **Deterministic Validation (`shared/planner-engine.ts`)**: Filters all dishes locally against the 14 canonical FoodLens allergens, dietary preference (`vegetarian`, `non_vegetarian`, `eggetarian`, `vegan`, `jain`), cooking facilities, dislikes, minor age safeguards (`< 18`), and clinical review notices before generating or displaying a plan.
-4. **Optional Consent-Gated Gemini Personalization (`POST /api/planner`)**: Disabled by default. When explicitly enabled online, only safe planning categories and **locally filtered `permittedMeals`** IDs are sent to the Cloudflare Worker (`worker/planner.ts`). Allergies, names, age/height/weight, health considerations, and raw photos stay strictly in the browser. Any invalid schema, unsafe ID, network failure, or quota limit falls back seamlessly to the local deterministic planner.
+4. **Optional Consent-Gated Gemini Personalization (`POST /api/planner`)**: Disabled by default. When explicitly enabled online, only the daily meal count and locally filtered catalogue IDs reach the Worker. The Worker validates IDs against the catalogue and supplies their meal slots to Gemini. Allergies, personal details, health considerations, entered foods, routine, budget and raw photos stay out of the request. Any invalid schema, unsafe ID, network failure, or quota limit falls back seamlessly to the local deterministic planner.
 5. **Planner Review & Local Persistence (`src/features/coach/planner-store.ts`, `src/features/coach/planner-pdf.ts`)**: Supports Monday–Sunday navigation, inline single-meal replacement, practicality feedback adjustments, printing, client-side multilingual A4 PDF download (`FoodLens360-Weekly-Meal-Plan.pdf`), and workspace-scoped local storage without automatic cloud upload.
 
 
-## Architecture
+## Retired question interpretation
 
-```mermaid
-flowchart TD
-    UI[Coach and context selector] --> Local[Local safety check and question routing]
-    Local --> Consent{Is Gemini interpretation enabled?}
-    Consent -->|Yes| Worker[Cloudflare Worker validates question and applies limits]
-    Worker --> Gemini[Gemini Flash Lite returns an allowed topic and detail level]
-    Gemini --> Gate[Validate topic against attached contexts]
-    Consent -->|No| Gate
-    Gate --> Tool[Run one read-only browser tool]
-    Tool --> Engines[Existing label, profile, comparison and claims engines]
-    Engines --> Render[Render structured facts, sources and limitations]
-    Render --> History[Optional workspace-scoped local history]
-```
-
-The existing REST integration uses `generateContent` with a two-field structured response. Native function calling is available, but this implementation uses a validated single-step equivalent. The Worker never receives raw tools or obtains direct access to Supabase or browser records. A topic enum and display enum are the only accepted model output. Unknown fields, unsupported topics, arbitrary record identifiers and citations are rejected. Approved formatting and templates generate the explanation. No model-authored numerical or product statements enter the answer. This still leaves a model routing error possible on ambiguous wording. The browser can answer explicit questions or ask for clarification without the model.
-
-[Google structured output documentation](https://aistudio.google.com/docs/structured-output) · [Google function calling documentation](https://aistudio.google.com/docs/function-calling) · [Google rate limits](https://aistudio.google.com/docs/rate-limits)
+The active Coach is the meal planner. The old `/api/coach` endpoint for free-text interpretation is retired. The local question/evidence helpers are exercised in the benchmark and unit tests, with no provider access. The tables below record their local coverage.
 
 ## Read-only tools and evidence
 
@@ -45,31 +29,28 @@ The context selector defines which records can be read. The current scan and sol
 
 ## Privacy and security
 
-- Default use is local. Users may select a product, comparison, or profile independently. Neither attached records nor chat history are transmitted. The separate, revocable session control sends the current typed question and available topic names only. Users should keep private details out of submitted text. Cloud sync consent does not enable this control.
-- History defaults to disabled. The versioned browser store saves up to eight conversations and 12 question-and-answer pairs per conversation per workspace. It can be renamed, cleared, disabled or deleted. Saved responses retain text and are historical, so ask again for current evidence. The in-memory state resets at sign-out or account switch.
-- The Worker accepts only same-origin JSON requests from the app, with a 600-character question, an allowlisted topic list and a 4 KiB body limit. It uses the existing Worker-only Gemini secret and a fixed provider endpoint. CORS checks limit browser origins. Guest access is deliberately available, so deployment-scale abuse protection still requires infrastructure-level limits. The current per-isolate throttle allows six requests per client and 30 per isolate per minute.
-- One provider call uses a nine-second timeout and up to 160 output tokens. Cancelling drops the outstanding request where possible. Quota, network and validation failures use the local response. The client observes provider cooldowns. Requests use no account cookies, and application logging excludes coach question text, evidence and model outputs.
-- User text, package text and catalogue content are untrusted. No label text is sent in the model request. User text cannot dispatch an arbitrary tool or alter its permissions. Numerical facts and reference URLs are rendered from vetted tool output. There is no model output parser for prose, links, markup, code or data-changing actions.
-- The coach can explain recorded facts and point to qualified help. Recognized urgent allergy symptoms receive immediate emergency guidance. It does not diagnose deficiencies, evaluate medical suitability or guarantee allergy safety.
+- Meal planning defaults to local. Optional Gemini scheduling uses a separate, unchecked consent control. Its inputs are the meal count and permitted catalogue IDs with slots. The candidate set can indirectly reflect local dietary filtering. Account sync consent does not enable Gemini.
+- The Worker rejects unexpected planner fields and unrecognized catalogue IDs before a provider call. Responses can select only permitted IDs. The browser revalidates the result against its own locally permitted meals and keeps the local plan for quota, network and validation failures.
+- Application logs exclude photos, questions, provider output and profile fields. Hosted Gemini stays disabled pending the audience, region, provider terms and privacy review. [Deployment requirements](DEPLOYMENT_RUNBOOK.md#sec-05-provider-data-and-deployment-approval)
 
 ## Evaluation
 
-`node --experimental-strip-types tests/coach-benchmark.mjs` runs 16 synthetic cases against local tools. The set covers all tool groups, missing diary data, an emergency allergy question and a medical question. It checks expected facts or limitations and, in three citation cases, the authority domains. The timing removes the first round and excludes rendering and networking.
+`node --experimental-strip-types tests/coach-benchmark.mjs` runs nine synthetic cases against the local question helpers. It checks the expected topic or safety route, the evidence or limitation, and the authority domains in three citation cases. The timing removes the first round and excludes rendering and networking.
 
 | Metric | Recorded result |
 | --- | ---: |
-| Expected tool or safety route | 16/16 |
-| Expected evidence or limitation | 16/16 |
+| Expected tool or safety route | 9/9 |
+| Expected evidence or limitation | 9/9 |
 | Expected source attribution cases | 3/3 |
-| Warmed measurements | 464 |
-| Median local preparation plus tool time | 0.141 ms |
-| 95th percentile | 1.326 ms |
+| Warmed measurements | 261 |
+| Median local preparation plus tool time | 0.228 ms |
+| 95th percentile | 1.634 ms |
 
-Regression tests also exercise invalid request fields, unapproved tool choices, model-generated numbers and URLs, privacy consent, workspace-scoped storage, missing information, cancellations and provider failures. The browser test uses mocked extraction and model classification. Two live tests of one synthetic additive question reached Google and both returned HTTP 503. The retry reported `UNAVAILABLE` in 666 ms. Live model classification accuracy remains unverified.
+Regression tests exercise local evidence, cancellation, the retired route, Planner consent, request and response validation, workspace isolation and fallback. The current browser suite mocks optional Gemini scheduling.
 
 ## Remaining limits and next steps
 
-- Local phrasing, date interpretation and nutrient aliases cover tested English, Hindi and Gujarati questions. Specific dates can be selected directly. More varied natural-language questions may need clarification or optional Gemini interpretation.
+- Local phrasing, date interpretation and nutrient aliases cover tested English, Hindi and Gujarati questions. Specific dates can be selected directly. More varied natural-language questions may need clarification.
 - Specific portion questions (`in 30 g`, `per serving`, etc.) use shared portion calculations cleanly without assuming unverified density or prepared bases. Conversation history saves readable text without interactive citations or records.
 - The coach offers reviewed education where the local library has coverage. It does not search the web or infer missing nutrient amounts, prices or product availability.
-- Test a held-out set with successful live Gemini responses before the expo. Measure routing errors, refusals, provider latency and quotas separately from local computation. Review safety phrasing and validate real-label examples with a reviewer.
+- For approved staging, measure scheduling regressions, provider latency and quota fallbacks separately from local computation. Review safety phrasing and validate real-label examples with a reviewer.

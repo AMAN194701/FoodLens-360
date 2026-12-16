@@ -15,7 +15,7 @@ const maxPayload = 16_384;
 const instructions = [
   'Arrange a balanced, varied 7-day Indian meal schedule (Monday through Sunday) using ONLY the provided permittedMeals IDs.',
   'Select exactly mealsPerDay IDs for each day.',
-  'Match each meal slot naturally to morning/midday/snack/evening and respect budgetTier, simplicity, cooking access, and any reviewReasons.',
+  'Use the catalog slot to put meal IDs in breakfast, optional morning snack, lunch, optional evening snack, dinner, and optional bedtime order as appropriate.',
   'Avoid repeating the exact same breakfast, lunch, or dinner on consecutive days when multiple choices exist.',
   'Output ONLY JSON matching the schema. Do not invent meal IDs or nutrition claims.',
 ].join(' ');

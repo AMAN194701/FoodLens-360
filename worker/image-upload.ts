@@ -1,6 +1,6 @@
 import { maxPhotoBytes, maxPhotos } from '../shared/packaged-food.ts';
 import { BodyLimitError, boundedBody, checkBodyLength } from './bounded-body.ts';
-import { inspectUploadImage, maxBatchPixels } from './image-validation.ts';
+import { maxBatchPixels, prepareProviderImage } from './image-validation.ts';
 
 export const maxUploadBytes = maxPhotoBytes * maxPhotos + 64 * 1024;
 const uploadTimeoutMs = 35_000;
@@ -65,14 +65,14 @@ export async function readImages(request: Request, readDeadline = AbortSignal.ti
   for (const file of files) {
     checkDeadline();
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const result = inspectUploadImage(bytes, file.type, checkDeadline);
+    const result = prepareProviderImage(bytes, file.type, checkDeadline);
     checkDeadline();
     if (result.status === 'unsupported') throw new UploadError(415, 'Use a JPEG, PNG, or WebP image.');
     if (result.status === 'invalid') throw new UploadError(400, 'A photo is incomplete or damaged. Retake it or choose another photo.');
     if (result.status === 'dimensions' || (totalPixels += result.pixels) > maxBatchPixels) {
       throw new UploadError(413, 'The photos have too many pixels. Resize them or choose fewer photos.');
     }
-    images.push({ mimeType: result.mimeType, bytes });
+    images.push({ mimeType: result.mimeType, bytes: result.bytes });
   }
   return images;
 }

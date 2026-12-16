@@ -595,7 +595,7 @@ export function PlannerQuestionnaire({
                       onChange={(e) => onConsentChange(e.target.checked)}
                     />
                     <span className="text-sm">
-                      {uiText('Use Gemini to optimize weekly variety from my locally filtered safe meal choices')}
+                      {uiText('Use Google Gemini to vary my weekly plan. It receives meals per day and IDs and slots of choices filtered on this device. With unpaid service, submissions may be used to improve Google products and reviewed by people.')}
                       {!online && ` (${uiText('Offline — using local generator')})`}
                     </span>
                   </label>

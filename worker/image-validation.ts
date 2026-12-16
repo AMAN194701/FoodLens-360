@@ -8,8 +8,9 @@ const maxScanEscapes = 65_536;
 
 type ImageMime = NonNullable<ReturnType<typeof imageMime>>;
 type CheckDeadline = () => void;
+type OmitRange = (start: number, end: number) => void;
 
-function validJpeg(bytes: Uint8Array, checkDeadline: CheckDeadline) {
+function validJpeg(bytes: Uint8Array, checkDeadline: CheckDeadline, omit?: OmitRange) {
   const view = imageView(bytes);
   let frame: Uint8Array | undefined;
   let quantization = 0, huffman = 0;
@@ -106,6 +107,13 @@ function validJpeg(bytes: Uint8Array, checkDeadline: CheckDeadline) {
       entropyStart = end;
     } else if (!(marker >= 0xe0 && marker <= 0xef) && marker !== 0xfe && !(marker === 0xdd && length === 4)) {
       return false;
+    } else if (marker !== 0xdd) {
+      // Bare JFIF and Adobe color-transform headers have no thumbnail or free-form fields.
+      const jfif = marker === 0xe0 && length === 16 && fourCC(bytes, start) === 'JFIF'
+        && bytes[start + 4] === 0 && view.getUint16(end - 2) === 0;
+      const adobe = marker === 0xee && length === 14 && fourCC(bytes, start) === 'Adob' && bytes[start + 4] === 101
+        && view.getUint16(start + 5) === 100 && view.getUint32(start + 7) === 0 && bytes[end - 1]! <= 2;
+      if (!jfif && !adobe) omit?.(markerStart, end);
     }
     offset = end;
   }
@@ -113,12 +121,14 @@ function validJpeg(bytes: Uint8Array, checkDeadline: CheckDeadline) {
 }
 
 const pngDepths: Record<number, number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16] };
-function validPng(bytes: Uint8Array, checkDeadline: CheckDeadline) {
+const pngColorChunkSizes = new Map([['cHRM', 32], ['gAMA', 4], ['sRGB', 1]]);
+function validPng(bytes: Uint8Array, checkDeadline: CheckDeadline, omit?: OmitRange) {
   const view = imageView(bytes);
   if (bytes.length < 33) return false;
   const depth = bytes[24]!, color = bytes[25]!;
   if (!pngDepths[color]?.includes(depth) || bytes[26] !== 0 || bytes[27] !== 0 || bytes[28]! > 1) return false;
-  let palette = false, compressedBytes = 0, idatSeen = false, idatEnded = false, zlibHeader = 0;
+  let palette = 0, compressedBytes = 0, idatSeen = false, idatEnded = false, zlibHeader = 0;
+  let transparency = false;
   for (let offset = 8, chunks = 0; offset + 12 <= bytes.length && chunks < maxImageSegments; chunks++) {
     checkDeadline();
     const length = view.getUint32(offset);
@@ -132,7 +142,7 @@ function validPng(bytes: Uint8Array, checkDeadline: CheckDeadline) {
     } else if (type === 'PLTE') {
       if (palette || idatSeen || color === 0 || color === 4 || !length || length % 3 !== 0
         || length > 3 * (color === 3 ? 2 ** depth : 256)) return false;
-      palette = true;
+      palette = length / 3;
     } else if (type === 'IDAT') {
       if (idatEnded || (color === 3 && !palette)) return false;
       idatSeen = true;
@@ -143,6 +153,12 @@ function validPng(bytes: Uint8Array, checkDeadline: CheckDeadline) {
         || zlibHeader >>> 12 > 7 || (zlibHeader & 32) || zlibHeader % 31 !== 0) return false;
     } else if (type.charCodeAt(0) < 97 || ['acTL', 'fcTL', 'fdAT'].includes(type)) {
       return false;
+    } else if (type === 'tRNS') {
+      if (transparency || idatSeen || !(color === 0 && length === 2 || color === 2 && length === 6
+        || color === 3 && length > 0 && length <= palette)) return false;
+      transparency = true;
+    } else if (pngColorChunkSizes.get(type) !== length) {
+      omit?.(offset, end + 4);
     }
     if (crc32(bytes.subarray(offset + 4, end)) !== view.getUint32(end)) return false;
     if (type === 'IEND') return true;
@@ -151,7 +167,7 @@ function validPng(bytes: Uint8Array, checkDeadline: CheckDeadline) {
   return false;
 }
 
-function validWebp(bytes: Uint8Array, checkDeadline: CheckDeadline) {
+function validWebp(bytes: Uint8Array, checkDeadline: CheckDeadline, omit?: OmitRange) {
   const view = imageView(bytes);
   if (view.getUint32(4, true) + 8 !== bytes.length) return false;
   let extended: ReturnType<typeof webpFrame>;
@@ -190,6 +206,9 @@ function validWebp(bytes: Uint8Array, checkDeadline: CheckDeadline) {
       const flag = { ICCP: 0x20, EXIF: 0x08, 'XMP ': 0x04 }[type];
       if (!extended || !(flags & flag) || metadata.has(type) || (type === 'ICCP' && (frame || alpha))) return false;
       metadata.add(type);
+      omit?.(offset, next);
+    } else {
+      omit?.(offset, next);
     }
     offset = next;
   }
@@ -197,16 +216,41 @@ function validWebp(bytes: Uint8Array, checkDeadline: CheckDeadline) {
     && Boolean(flags & 0x08) === metadata.has('EXIF') && Boolean(flags & 0x04) === metadata.has('XMP ');
 }
 
-export function inspectUploadImage(bytes: Uint8Array, declaredType: string, checkDeadline: CheckDeadline) {
+export function inspectUploadImage(bytes: Uint8Array, declaredType: string, checkDeadline: CheckDeadline, omit?: OmitRange) {
   const mimeType = imageMime(bytes);
   if (!mimeType || declaredType !== mimeType) return { status: 'unsupported' } as const;
   const size = imageDimensions(bytes);
   if (!size?.width || !size.height) return { status: 'invalid' } as const;
   const pixels = size.width * size.height;
   if (size.width > maxSide || size.height > maxSide || pixels > maxPixels) return { status: 'dimensions' } as const;
-  const validators: Record<ImageMime, (bytes: Uint8Array, checkDeadline: CheckDeadline) => boolean> = {
+  const validators: Record<ImageMime, (bytes: Uint8Array, checkDeadline: CheckDeadline, omit?: OmitRange) => boolean> = {
     'image/jpeg': validJpeg, 'image/png': validPng, 'image/webp': validWebp,
   };
-  if (!validators[mimeType](bytes, checkDeadline)) return { status: 'invalid' } as const;
+  if (!validators[mimeType](bytes, checkDeadline, omit)) return { status: 'invalid' } as const;
   return { status: 'ok', mimeType, pixels } as const;
+}
+
+export function prepareProviderImage(bytes: Uint8Array, declaredType: string, checkDeadline: CheckDeadline) {
+  const ranges: [number, number][] = [];
+  let removed = 0;
+  const result = inspectUploadImage(bytes, declaredType, checkDeadline, (start, end) => {
+    ranges.push([start, end]);
+    removed += end - start;
+  });
+  if (result.status !== 'ok') return result;
+  if (!removed) return { ...result, bytes };
+
+  const clean = new Uint8Array(bytes.length - removed);
+  let cursor = 0, output = 0;
+  for (const [start, end] of ranges) {
+    clean.set(bytes.subarray(cursor, start), output);
+    output += start - cursor;
+    cursor = end;
+  }
+  clean.set(bytes.subarray(cursor), output);
+  if (result.mimeType === 'image/webp') {
+    imageView(clean).setUint32(4, clean.length - 8, true);
+    if (fourCC(clean, 12) === 'VP8X') clean[20] = clean[20]! & ~0x2c;
+  }
+  return { ...result, bytes: clean };
 }

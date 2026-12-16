@@ -117,11 +117,12 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
   }
 
   const checkBlocked = !online || dirty || !!draft?.result || (result?.status==='success' && !!draft) || loading || !!retryUntil || !files.length || files.length > maxPhotos;
-  const fullPrivacy = 'When you choose Analyze Product, your selected photos are sent to Google Gemini. Gemini may also prioritize short label highlights. Health profiles are excluded. Google may use free-tier submissions to improve its products. Use package-only photos without personal, confidential, or sensitive information.';
+  const fullPrivacy = 'When you start photo analysis, FoodLens removes original filenames and identifying image metadata. Google Gemini receives the package photos to read the label and may receive them again to recover nutrition values. Summary ordering sends only point IDs and whether each is positive or a caution. Keep personal or sensitive details out of the photo itself.';
+  const unpaidPrivacy = 'With unpaid service, Google may use submissions to improve its products and people may review them.';
   return (
     <div className="analysis-controls">
       {!scannerPage && <>
-        <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> {fullPrivacy}</p>
+        <p className="privacy-note"><ShieldCheck size={18} aria-hidden="true" /> {t(fullPrivacy)} {t(unpaidPrivacy)}</p>
         <p className="muted mt-2">Use up to {maxPhotos} sharp photos of one product. Include the front and readable nutrition and ingredient labels, with overlapping package details if possible.</p>
       </>}
       {!(scannerPage && inputCollapsed) && <>
@@ -153,7 +154,7 @@ export function PackagedAnalysis({ files, scanAction, showProfile = true, afterR
         {reference && <p className="mt-1 text-sm">Worker log reference {reference}</p>}
       </div>}
       {scannerPage && <>
-        <p className="privacy-note scanner-privacy-note"><ShieldCheck size={18} aria-hidden="true" /> {t('Photos are sent to Google Gemini for analysis. Google may use free-tier submissions to improve its products. Your health profiles are never sent.')}</p>
+        <p className="privacy-note scanner-privacy-note"><ShieldCheck size={18} aria-hidden="true" /> {t('Photo analysis sends package photos to Google Gemini. Use package-only photos.')} {t(unpaidPrivacy)}</p>
         <details className="scanner-privacy-details">
           <summary>{t('Details')}</summary>
           <p className="muted mt-1">{t(fullPrivacy)}</p>

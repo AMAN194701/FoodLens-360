@@ -1,8 +1,8 @@
 import { asRecord } from '../shared/label-text.ts';
 
-export const stageTimeouts = { extract:45_000, recover:15_000, summary:4_500, coach:9_000, planner:12_000 } as const;
+export const stageTimeouts = { extract:45_000, recover:15_000, summary:4_500, planner:12_000 } as const;
 export type GeminiStage = keyof typeof stageTimeouts;
-export type GeminiRoute = 'scan' | 'coach' | 'planner';
+export type GeminiRoute = 'scan' | 'planner';
 export const requestTimeout = 75_000;
 export const leaseGrace = 5_000;
 export const defaultCooldown = 60;

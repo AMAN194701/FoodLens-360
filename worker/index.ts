@@ -1,6 +1,4 @@
-import { coachPath } from '../shared/coach.ts';
 import { plannerPath } from '../shared/planner.ts';
-import { handleCoach } from './coach.ts';
 import { handlePlanner } from './planner.ts';
 import { analysisLimiter } from './analysis-limit.ts';
 import { cataloguePath } from '../shared/catalogue.ts';
@@ -37,11 +35,10 @@ const geminiFailures: Record<GeminiFailure, { status: number; error: string }> =
 export async function handleRequest(request: Request, env: Env, send: typeof fetch = fetch, admit?:ReturnType<typeof analysisLimiter>): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === cataloguePath) return handleCatalogue(request, send);
-  const route=url.pathname===analysisPath ? 'scan' : url.pathname===coachPath ? 'coach' : url.pathname===plannerPath ? 'planner' : undefined;
+  const route=url.pathname===analysisPath ? 'scan' : url.pathname===plannerPath ? 'planner' : undefined;
   if (!route) return json({error:'Endpoint not found.'},404);
   const key=env.GEMINI_API_KEY?.trim();
   const run=(input:Request,meter?:GeminiMeter)=>{
-    if (route==='coach') return handleCoach(input,key,send,undefined,meter);
     if (route==='planner') return handlePlanner(input,key,send,undefined,meter);
     return handleScan(input,key,send,admit,meter);
   };
@@ -51,7 +48,7 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
   if (send!==fetch && !env.GEMINI_QUOTA) return run(request);
   if (!key && route==='scan') return run(request);
   const unavailable=route==='planner' ? 'Gemini is temporarily unavailable. Using your local plan.'
-    : route==='coach' ? 'Gemini is temporarily unavailable. Local answers are still available.' : geminiFailures.unavailable.error;
+    : geminiFailures.unavailable.error;
   if (!key) return json({error:unavailable},503);
   let meter:GeminiMeter;
   try {

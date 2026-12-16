@@ -5,7 +5,7 @@ import { boundedBody } from '../worker/bounded-body.ts';
 import { inspectUploadImage } from '../worker/image-validation.ts';
 import { maxUploadBytes, readImages } from '../worker/image-upload.ts';
 import { handleRequest } from '../worker/index.ts';
-import { extendedWebpBytes, jpegBytes, losslessWebpBytes, pngBytes, progressiveJpegBytes, webpBytes } from './image-fixtures.mjs';
+import { extendedWebpBytes, jpegBytes, losslessWebpBytes, pngBytes, pngPixelsOnly, progressiveJpegBytes, webpBytes } from './image-fixtures.mjs';
 
 const origin = 'http://127.0.0.1:8787';
 const supported = [
@@ -29,10 +29,10 @@ function multipart(bytes, closing = true) {
   return Buffer.concat([start, bytes, Buffer.from(closing ? `\r\n--${boundary}--\r\n` : '\r\n')]);
 }
 
-test('valid JPEGs, PNG and both WebP encodings retain the original bytes, MIME and five-photo limit', async () => {
+test('valid JPEGs, PNG and both WebP encodings retain their pixel data, MIME and five-photo limit', async () => {
   const images = await readImages(formRequest(supported));
   assert.deepEqual(images.map(({ mimeType }) => mimeType), supported.map(([mimeType]) => mimeType));
-  for (const [index, { bytes }] of images.entries()) assert.deepEqual(Buffer.from(bytes), supported[index][1]);
+  for (const [index, { bytes }] of images.entries()) assert.deepEqual(Buffer.from(bytes), index === 2 ? pngPixelsOnly : supported[index][1]);
   await assert.rejects(readImages(formRequest([...supported, supported[0]])), { status: 400 });
 });
 

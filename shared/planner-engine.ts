@@ -487,27 +487,9 @@ export function replaceMealInPlan(
 }
 
 export function buildPlannerApiPayload(intake: PlannerIntake, reasons: ReviewReason[] = []): PlannerApiRequest {
-  // Perform allergy, clinical, and dietary filtering strictly locally BEFORE sending permitted meal IDs!
-  const permitted = filterPermittedMeals(intake, reasons);
   return {
-    goal: (intake.age === undefined || intake.age < 18) && (intake.goal === 'weight_loss' || intake.goal === 'weight_gain')
-      ? 'balanced_nutrition'
-      : intake.goal,
-    lifestyle: intake.lifestyle,
-    living: intake.living,
-    diet: intake.diet,
-    cooking: intake.cooking,
     mealsPerDay: intake.mealsPerDay,
-    budgetTier: budgetTierFromInr(intake.dailyBudgetInr),
-    availableFoods: intake.availableFoods.slice(0, 30),
-    ...(reasons.length ? { reviewReasons: reasons } : {}),
-    permittedMeals: permitted.map((meal) => ({
-      id: meal.id,
-      slot: meal.slot,
-      name: meal.name,
-      costTier: meal.costTier,
-      simplicity: meal.simplicity,
-    })),
+    permittedMeals: filterPermittedMeals(intake, reasons).map(({ id }) => ({ id })),
   };
 }
 

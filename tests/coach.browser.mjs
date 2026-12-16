@@ -25,7 +25,8 @@ try {
   await desktop.route('**/api/planner', async (route) => {
     plannerRequests++;
     const payload = route.request().postDataJSON();
-    assert.equal('allergies' in payload, false);
+    assert.deepEqual(Object.keys(payload), ['mealsPerDay', 'permittedMeals']);
+    for (const meal of payload.permittedMeals) assert.deepEqual(Object.keys(meal), ['id']);
     const ids = payload.permittedMeals.map((m) => m.id);
     const schedule = {
       days: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((day) => ({
@@ -150,7 +151,7 @@ try {
   // 4. Verify optional consent-gated Gemini personalization path
   await desktop.getByRole('button', { name: 'Edit Preferences' }).click();
   await desktop.getByRole('button', { name: /Available Foods/ }).click();
-  await desktop.getByRole('checkbox', { name: /Use Gemini to optimize weekly variety/ }).check();
+  await desktop.getByRole('checkbox', { name: /Use Google Gemini to vary my weekly plan/ }).check();
   await desktop.getByRole('button', { name: 'Generate My Meal Plan' }).click();
   assert.equal(plannerRequests, 1);
   await desktop.getByText('Gemini varied · Validated locally').waitFor();

@@ -1,6 +1,7 @@
 import type { Allergy, Goal } from '../src/features/profiles/profiles.ts';
 import { allergyLabels } from '../src/features/profiles/profiles.ts';
 import { asRecord } from './label-text.ts';
+import { indianMealCatalog } from './planner-catalog.ts';
 
 export const plannerPath = '/api/planner';
 
@@ -263,16 +264,8 @@ export const plannerReferences = [
 ];
 
 export type PlannerApiRequest = {
-  goal: PlannerGoal;
-  lifestyle: Lifestyle;
-  living: LivingArrangement;
-  diet: DietPreference;
-  cooking: CookingFacility;
   mealsPerDay: 3 | 4 | 5 | 6;
-  budgetTier: CostTier;
-  availableFoods: string[];
-  reviewReasons?: ReviewReason[];
-  permittedMeals: { id: string; slot: MealSlot; name: string; costTier: CostTier; simplicity: 'instant' | 'quick' | 'standard' }[];
+  permittedMeals: { id: string }[];
 };
 
 export type PlannerApiResponse = {
@@ -361,43 +354,26 @@ export function sanitizeIntake(raw: unknown): PlannerIntake {
   };
 }
 
-export function validatePlannerApiRequest(value: unknown): PlannerApiRequest | undefined {
+const catalogMealsById = new Map(indianMealCatalog.map((meal) => [meal.id, meal]));
+
+export function validatePlannerApiRequest(value: unknown) {
   const rec = asRecord(value);
-  if (!rec) return;
-  const pick = <T extends string>(val: unknown, allowed: readonly T[]): T | undefined =>
-    typeof val === 'string' && allowed.includes(val as T) ? (val as T) : undefined;
-  const goal = pick(rec.goal, plannerGoals);
-  const lifestyle = pick(rec.lifestyle, lifestyles);
-  const living = pick(rec.living, livingArrangements);
-  const diet = pick(rec.diet, dietPreferences);
-  const cooking = pick(rec.cooking, cookingFacilities);
-  const mealsPerDay = rec.mealsPerDay === 3 || rec.mealsPerDay === 4 || rec.mealsPerDay === 5 || rec.mealsPerDay === 6 ? rec.mealsPerDay : undefined;
-  const budgetTier = pick(rec.budgetTier, ['low', 'moderate', 'higher'] as const);
-  if (!goal || !lifestyle || !living || !diet || !cooking || !mealsPerDay || !budgetTier || !Array.isArray(rec.permittedMeals) || !rec.permittedMeals.length || rec.permittedMeals.length > 60) {
-    return;
-  }
-  const availableFoods = Array.isArray(rec.availableFoods)
-    ? rec.availableFoods.filter((x): x is string => typeof x === 'string' && x.length <= 40).slice(0, 30)
-    : [];
-  const permittedMeals = rec.permittedMeals.flatMap((entry) => {
+  if (!rec || Object.keys(rec).length !== 2 || !Array.isArray(rec.permittedMeals)
+    || !rec.permittedMeals.length || rec.permittedMeals.length > 60) return;
+  const count = rec.mealsPerDay;
+  if (count !== 3 && count !== 4 && count !== 5 && count !== 6) return;
+
+  const seen = new Set<string>();
+  const permittedMeals: { id: string; slot: MealSlot }[] = [];
+  for (const entry of rec.permittedMeals) {
     const item = asRecord(entry);
-    const slot = pick(item?.slot, mealSlots);
-    const costTier = pick(item?.costTier, ['low', 'moderate', 'higher'] as const);
-    const simplicity = pick(item?.simplicity, ['instant', 'quick', 'standard'] as const);
-    if (!item || typeof item.id !== 'string' || !/^[a-z0-9_-]{2,40}$/.test(item.id)
-      || typeof item.name !== 'string' || !item.name.trim() || item.name.length > 100
-      || !slot || !costTier || !simplicity) return [];
-    return [{ id: item.id, slot, name: item.name.trim(), costTier, simplicity }];
-  });
-  if (!permittedMeals.length) return;
-  const reasons = Array.isArray(rec.reviewReasons)
-    ? rec.reviewReasons.filter((r): r is ReviewReason => typeof r === 'string' && reviewReasons.includes(r as ReviewReason))
-    : undefined;
-  return {
-    goal, lifestyle, living, diet, cooking, mealsPerDay, budgetTier, availableFoods,
-    ...(reasons?.length ? { reviewReasons: reasons } : {}),
-    permittedMeals,
-  };
+    if (!item || Object.keys(item).length !== 1 || typeof item.id !== 'string' || seen.has(item.id)) return;
+    const meal = catalogMealsById.get(item.id);
+    if (!meal) return;
+    seen.add(meal.id);
+    permittedMeals.push({ id: meal.id, slot: meal.slot });
+  }
+  return { mealsPerDay: count, permittedMeals };
 }
 
 export function validatePlannerApiResponse(value: unknown, permittedIds: Set<string>, mealsPerDay: number): PlannerApiResponse | undefined {

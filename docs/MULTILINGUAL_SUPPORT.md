@@ -18,6 +18,6 @@ The translations are preview copy and require bilingual review before a public r
 
 ## Local Nutrition Coach
 
-Local patterns recognize selected Hindi and Gujarati nutrition terms, packaged-label questions, recorded intake, comparison and claim topics, and INS/E codes. These patterns map to the existing read-only tools and preserve dates and codes. Common answers, unavailable nutrient messages and selected templates localize the displayed facts, independently of the original evidence. Unsupported wording may require a simpler question or explicitly enabled Gemini interpretation. The original typed question is used when consent permits a request. Offline mode answers supported local questions without making a request. Conversation snapshots remain in the language saved with the record.
+The active Coach supports local meal planning and translated consent and privacy notices in English, Hindi and Gujarati. The optional online scheduling request uses a meal count and catalogue IDs and slots independently of the display language. The retired question interpretation endpoint receives no questions. The local question helpers still cover selected Hindi and Gujarati nutrition terms, label and comparison topics, claims and INS/E codes in the regression fixtures.
 
 Test fixtures exercise language fallbacks, restoration across reloads, locale formatting, Gujarati coach education while offline, Hindi diary prompts, source preservation and unchanged score calculations. This is limited coverage of actual user phrasing, not a test of all Indian regional usage.

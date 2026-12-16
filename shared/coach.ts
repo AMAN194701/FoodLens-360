@@ -1,6 +1,5 @@
 import { asRecord } from './label-text.ts';
 
-export const coachPath = '/api/coach';
 export const questionLimit = 600;
 export const coachTools = ['product', 'ingredient', 'match', 'comparison', 'alternatives', 'claims', 'education'] as const;
 export type CoachTool = typeof coachTools[number];

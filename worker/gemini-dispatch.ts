@@ -96,7 +96,6 @@ const successLimits: Record<GeminiStage, number> = {
   extract: 1024 * 1024,
   recover: 512 * 1024,
   summary: 16 * 1024,
-  coach: 24_000,
   planner: 32_000,
 };
 const errorLimit = 32 * 1024;
@@ -133,7 +132,7 @@ export async function dispatchGemini<T>(stage:GeminiStage,key:string,transport:t
     signal.throwIfAborted();
     dispatched=true;
     response=await transport(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,{
-      ...init,signal,method:'POST',redirect:'manual',headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      ...init,signal,method:'POST',credentials:'omit',redirect:'manual',headers:{'Content-Type':'application/json','x-goog-api-key':key},
     });
     if (response.status===429) {
       const seconds=await providerRetry(response,signal);

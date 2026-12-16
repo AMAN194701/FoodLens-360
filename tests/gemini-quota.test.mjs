@@ -30,12 +30,12 @@ test('dispatcher consumes the response before releasing and retains ambiguous ne
     return {deadline:Date.now()+1000,release:async()=>events.push('release')};
   },cooldown:async seconds=>events.push(['cooldown',seconds])};
   const init={body:'{}',signal:new AbortController().signal};
-  await dispatchGemini('coach','synthetic',async()=>Response.json({}),init,async response=>{
+  await dispatchGemini('summary','synthetic',async()=>Response.json({}),init,async response=>{
     await response.json();events.push('consumed');
   },meter);
-  assert.deepEqual(events,['coach','consumed','release']);
+  assert.deepEqual(events,['summary','consumed','release']);
   await assert.rejects(dispatchGemini('planner','synthetic',async()=>{throw Error('synthetic interruption');},init,()=>{},meter));
-  assert.deepEqual(events,['coach','consumed','release','planner']);
+  assert.deepEqual(events,['summary','consumed','release','planner']);
   await assert.rejects(dispatchGemini('recover','synthetic',async()=>Response.json({error:{details:[{retryDelay:'2.2s'}]}},{status:429}),init,()=>{},meter),
     error=>error instanceof GeminiQuotaError && error.upstream && error.retryAfter===3);
   assert.deepEqual(events.slice(-3),['recover',['cooldown',3],'release']);
@@ -44,7 +44,7 @@ test('dispatcher consumes the response before releasing and retains ambiguous ne
 test('the public Worker fails closed without a ledger and does not expose operator control',async()=>{
   const body=JSON.stringify({question:'What is fibre?',tools:['education']});
   const headers={'Content-Type':'application/json'};
-  for (const path of ['/api/coach','/api/planner','/api/packaged-food/analyze']) {
+  for (const path of ['/api/planner','/api/packaged-food/analyze']) {
     const request=new Request(`https://phase2.test${path}`,{method:'POST',headers,body});
     const response=await worker.fetch(request,{GEMINI_API_KEY:'synthetic',GEMINI_ENABLED:'true'});
     assert.equal(response.status,503);

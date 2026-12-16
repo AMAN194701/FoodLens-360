@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { imageDimensions } from '../shared/image-format.ts';
 import { normalizeAnalysis } from '../shared/packaged-food.ts';
-import { inspectUploadImage } from '../worker/image-validation.ts';
-import { jpegBytes } from './image-fixtures.mjs';
+import { inspectUploadImage, prepareProviderImage } from '../worker/image-validation.ts';
+import { jpegBytes, jpegImageDescription, syntheticImageNote } from './image-fixtures.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const port = 5184;
@@ -54,12 +54,16 @@ try {
     const fields = [...posted.matchAll(/content-disposition: form-data; name="([^"]+)"; filename="([^"]+)"/gi)]
       .map((entry)=>[entry[1],entry[2]]);
     assert.deepEqual(fields,Array.from({length:batch.count},(_,index)=>['images',`photo-${index+1}.jpg`]));
-    if (requests.length===0) {
-      const form=await new Response(body,{headers:{'Content-Type':route.request().headers()['content-type']}}).formData();
-      const image=form.get('images');
+    const form=await new Response(body,{headers:{'Content-Type':route.request().headers()['content-type']}}).formData();
+    for (const image of form.getAll('images')) {
       const bytes=new Uint8Array(await image.arrayBuffer());
-      assert.deepEqual(imageDimensions(bytes),{width:2400,height:1800});
       assert.equal(inspectUploadImage(bytes,image.type,()=>{}).status,'ok');
+      assert.equal(Buffer.from(bytes).includes(syntheticImageNote),false,'the browser should strip the source EXIF description');
+      assert.equal(Buffer.from(bytes).includes('Exif\0\0'),false);
+      // Canvas can add its own color profile during encoding. The Worker removes it before provider transmission.
+      const outgoing=prepareProviderImage(bytes,image.type,()=>{});
+      assert.equal(Buffer.from(outgoing.bytes).includes('ICC_PROFILE\0'),false);
+      if (requests.length===0) assert.deepEqual(imageDimensions(bytes),{width:2400,height:1800});
     }
     requests.push(fields.length);
     const result = fixture(batch.name,batch.protein,batch.sugar,batch.count);
@@ -72,7 +76,7 @@ try {
   await page.getByLabel('Upload images').setInputFiles({name:'excessive.jpg',mimeType:'image/jpeg',buffer:tooLarge});
   await page.getByText(/photo has too many pixels/i).waitFor();
   assert.deepEqual(requests,[]);
-  const drop=await page.evaluateHandle(async()=>{
+  const drop=await page.evaluateHandle(async(metadata)=>{
     const canvas=document.createElement('canvas');
     canvas.width=8000;
     canvas.height=6000;
@@ -82,9 +86,9 @@ try {
     const photo=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.9));
     canvas.width=canvas.height=0;
     const data=new DataTransfer();
-    data.items.add(new File([photo],'48MP-synthetic.jpg',{type:'image/jpeg'}));
+    data.items.add(new File([photo.slice(0,2),new Uint8Array(metadata),photo.slice(2)],'48MP-synthetic.jpg',{type:'image/jpeg'}));
     return data;
-  });
+  },[...jpegImageDescription()]);
   await page.getByTestId('photo-drop-zone').dispatchEvent('drop',{dataTransfer:drop});
   await drop.dispose();
   await page.getByRole('heading',{name:'Selected photos (1 of 5)'}).waitFor();
