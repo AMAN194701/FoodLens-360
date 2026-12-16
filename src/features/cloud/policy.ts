@@ -5,22 +5,36 @@ export function workspaceKey(key:string,owner:string) {
   return owner===guest?key:`foodlens.account.${owner}.${key}`;
 }
 
-export function cloudConfig(endpoint:unknown,key:unknown) {
-  if (typeof endpoint!=='string' || typeof key!=='string') return;
+export function cloudEndpoint(endpoint:unknown) {
+  if (typeof endpoint!=='string') return;
   try {
     const url=new URL(endpoint.trim());
     const local=['127.0.0.1','localhost','[::1]'].includes(url.hostname);
     if ((url.protocol!=='https:' && !(local && url.protocol==='http:')) || url.username || url.password
       || url.pathname!=='/' || url.search || url.hash) return;
-    const candidate=key.trim();
-    const anon=local && candidate.split('.').length===3 && (() => {
-      try {return JSON.parse(atob(candidate.split('.')[1]!.replaceAll('-','+').replaceAll('_','/'))).role==='anon';}
-      catch {return false;}
-    })();
-    if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(candidate) && !anon) return;
-    return {url:url.origin,key:candidate};
+    return {url:url.origin,local};
   } catch { return; }
 }
+
+export function publicCloudKey(key:unknown,local=false) {
+  if (typeof key!=='string') return;
+  const candidate=key.trim();
+  if (/^sb_publishable_[A-Za-z0-9_-]+$/.test(candidate)) return candidate;
+  if (!local || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}$/.test(candidate)) return;
+  const [header,payload]=candidate.split('.') as [string,string,string];
+  const decode=(part:string)=>JSON.parse(atob(part.replaceAll('-','+').replaceAll('_','/')));
+  try {
+    // Inspect the legacy HS256 key format and role. Supabase verifies its signature.
+    if (decode(header)?.alg==='HS256' && decode(payload)?.role==='anon') return candidate;
+  } catch { return; }
+}
+
+export function cloudConfig(endpoint:unknown,key:unknown) {
+  const origin=cloudEndpoint(endpoint);
+  const publicKey=publicCloudKey(key,origin?.local);
+  if (origin && publicKey) return {url:origin.url,key:publicKey};
+}
+
 export type AuthForm='signin'|'create'|'forgot'|'reset';
 export function validAuthForm(mode:AuthForm,email:string,password:string,confirm:string) {
   if (mode!=='reset' && (email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))) return 'Enter a valid email address.';
