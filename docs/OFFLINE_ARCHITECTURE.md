@@ -8,6 +8,7 @@ After a successful first online visit, FoodLens can reopen the public applicatio
 | --- | --- | --- |
 | Shell, homepage, language selection, themes and supported routes | Yes | First asset download and app updates |
 | Saved products, summaries, Match Score, ingredients, allergies and marketing claim checks | Yes, from available local analyses | Extraction from a new photo |
+| Manual label entry in Food Scanner | Yes, including local analysis and saving to history | Initial application download and updates |
 | Product comparison and grocery optimization | Yes, from previously saved results and prices | New label extraction or catalogue discovery |
 | Alternatives | Saved scans and eligible cached category records, with source and retrieval date | Broader Open Food Facts lookup |
 | Nutrition Coach | Supported local questions and locally available evidence | Optional Gemini question interpretation |
@@ -34,6 +35,14 @@ The version-one draft store upgrades to version two by adding the public catalog
 4. Failed or cancelled requests preserve the draft. Failures use a retry delay or the provider’s retry time. Retrying requires another user action. An abandoned lease eventually expires. A successful analysis removes the stored photos and leaves the original structured readings available for reopening.
 
 No Service Worker background sync or background upload is used. Experimental offline OCR is **deferred**. Tesseract.js would require Worker, WebAssembly, and language-data downloads plus validation on dense tables and low-quality images in each language. Offline photos are pending evidence until the user explicitly requests online extraction. [Tesseract.js project and limitations](https://github.com/naptha/tesseract.js) · [IndexedDB storage guidance](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB)
+
+## Manual label entry
+
+After the production app has cached its assets, choose **Enter label values** in Food Scanner. Choose the label basis and add a serving size with its unit for per-serving entries. Enter any nutrients from the pack, including printed bounds such as “less than 0.1 g.” Blank values remain unknown and entered zeros remain zero. Values marked **Not sure** stay with the original entry and are excluded from calculations.
+
+Manual analysis runs entirely in the browser without a Gemini key. It uses the bundled reference data and deterministic highlights. **Entered by you** identifies evidence. Match Scores appear as provisional when the required values can be used on a common basis. The result displays **No claims entered**. **Contains** and **May contain** are shown separately. Missing or unentered allergen statements show **Not verified. Check the pack.**
+
+The result saves to the active workspace's existing device history with a timestamp and **Manual entry** attribution. Reopening history and adding an entry to a comparison retain that attribution. A failed save leaves the result available to retry. Photo drafts continue to use IndexedDB. Photo analysis, fresh alternatives lookup, sign-in and cloud sync need internet.
 
 ## Benchmarks and tests
 
