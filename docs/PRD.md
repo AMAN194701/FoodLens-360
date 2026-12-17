@@ -31,6 +31,8 @@ FoodLens 360 helps shoppers compare packaged foods and understand their labels. 
 | Estimated | A value inferred from a recipe, reference table, model, or approximate portion. Display assumptions and a range where supported. Values derived from verified label data and an approximate portion are estimated. |
 | Unknown | Evidence is missing, conflicting, or unreadable and no supported estimate is available. |
 
+Production pages use an enforced browser policy that supports local scans and offline features alongside explicitly configured cloud accounts. Keep executable assets on the app origin and narrowly allow the external resources the app needs.
+
 Personal data should be optional until needed for a feature. Show users which inputs are sent to external inference and offer manual entry when they decline. Provide export and deletion before a public pilot. Keep coaching focused on packaged-food evidence and reviewed nutrition education.
 
 ## Expo acceptance

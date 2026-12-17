@@ -4,6 +4,7 @@ import {readFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {sample} from './coach-fixtures.mjs';
 import {readCatalogueItem} from '../shared/catalogue.ts';
+import {readAssetHeaders} from '../scripts/security-headers.ts';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const fixture=sample('Offline');
@@ -17,6 +18,7 @@ let releaseUpload;
 let blockUpload=false;
 let update=false;
 const types={html:'text/html',js:'application/javascript',css:'text/css',svg:'image/svg+xml',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'};
+const headers=readAssetHeaders(await readFile('dist/_headers','utf8'));
 const server=createServer(async (request,response)=>{
   const path=new URL(request.url,'http://localhost').pathname;
   if(path==='/api/packaged-food/analyze' && request.method==='POST'){
@@ -36,9 +38,9 @@ const server=createServer(async (request,response)=>{
     const file=join('dist',path==='/'?'/index.html':path);
     let result;
     try {result=await readFile(file);} catch {if(path.includes('.'))throw new Error('asset missing');}
-    if(!result){response.writeHead(200,{'Content-Type':'text/html'}).end(await readFile('dist/index.html'));return;}
+    if(!result){response.writeHead(200,{...headers,'Content-Type':'text/html'}).end(await readFile('dist/index.html'));return;}
     if(path==='/sw.js' && update)result=Buffer.from(result.toString().replace(/foodlens-shell-[a-f0-9]+/,'foodlens-shell-test-update'));
-    response.writeHead(200,{'Content-Type':types[(path==='/'?'index.html':path).split('.').at(-1)] ?? 'application/octet-stream','Cache-Control':'no-cache'}).end(result);
+    response.writeHead(200,{...headers,'Content-Type':types[(path==='/'?'index.html':path).split('.').at(-1)] ?? 'application/octet-stream','Cache-Control':'no-cache'}).end(result);
   } catch {response.writeHead(404).end();}
 });
 
@@ -62,6 +64,8 @@ try {
   let cacheBytes=0;
   for(const path of paths)cacheBytes+=(await stat(join('dist',path))).size;
   assert.ok(paths.includes('/index.html'));
+  assert.ok(!paths.includes('/_headers'));
+  assert.equal(await page.evaluate(async (name) => (await (await caches.open(name)).match('/index.html')).headers.get('content-security-policy'), cacheNames[0]), headers['content-security-policy']);
   assert.ok(paths.every((path)=>!path.includes('optimizer.worker')));
   assert.ok(paths.every((path)=>!path.startsWith('/api/')));
   const locale=page.locator('.page-header-actions select, .locale-tools select');

@@ -9,6 +9,7 @@ const generated=(await readdir(resolve(dist,'assets'))).filter((name)=>/^[\w.-]+
 const assets=[...fixed,...generated].sort();
 const template=await readFile('scripts/service-worker.js','utf8');
 const hash=createHash('sha256').update(template);
+hash.update(await readFile(resolve(dist,'_headers')));
 for (const asset of assets) hash.update(asset).update(await readFile(resolve(dist,asset)));
 const cache=`foodlens-shell-${hash.digest('hex').slice(0,20)}`;
 await writeFile(resolve(dist,'sw.js'),template.replace("'__CACHE__'",JSON.stringify(cache))

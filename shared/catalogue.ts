@@ -4,6 +4,7 @@ import { isBarcode } from './product-match.ts';
 
 export const cataloguePath = '/api/packaged-food/catalogue';
 export const categoryPattern = /^en:[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const catalogueImageOrigin = 'https://images.openfoodfacts.org';
 const host = 'https://world.openfoodfacts.org';
 export type CatalogueSource = {
   provider: 'open-food-facts'; barcode: string; url: string; retrieved: number; modified?: number;
@@ -21,7 +22,7 @@ function tags(value: unknown, limit = 80) {
 function imageUrl(value: unknown) {
   try {
     const url = new URL(text(value,500));
-    if (url.origin === 'https://images.openfoodfacts.org' && /^\/images\/products\/[0-9/]+\/[\w.-]+\.jpg$/.test(url.pathname)
+    if (url.origin === catalogueImageOrigin && /^\/images\/products\/[0-9/]+\/[\w.-]+\.jpg$/.test(url.pathname)
       && !url.search && !url.hash && !url.username && !url.password) return url.href;
   } catch { /* Optional image. */ }
 }

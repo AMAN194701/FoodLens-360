@@ -30,6 +30,8 @@ Nutrition profiles use versioned localStorage with separate preferences for each
 
 Sorting compares compatible quantities only within the same measurement basis. Mass is normalized internally for ordering, while UI values keep their printed units and bounds. Serving conversions use one unambiguous declared mass or volume and preserve source evidence. The application does not convert between mass and volume, scale reference percentages, or combine the product with preparation ingredients.
 
+The production build generates Cloudflare's `_headers` file for documents, SPA fallback and static assets. Vite preview reads the built policy. The document CSP permits same-origin scripts, styles, the service worker and app API, with specific image sources and at most one configured Supabase origin. JSON API responses apply an independent document-denying CSP. The service worker caches the public shell with its response headers, and policy changes update its cache version. [Browser security and staging checks](DEPLOYMENT_RUNBOOK.md#sec-07-browser-security-headers)
+
 The Worker is configured for local use with public Worker and preview URLs disabled. The staging template serves static assets and routes API requests through the Worker on one origin. Public exposure depends on approved domain, edge admission, provider budgets and smoke testing. See the [deployment runbook](DEPLOYMENT_RUNBOOK.md).
 
 Inference routes share a SQLite Durable Object for request admission, provider call accounting, priority reserves, and cooldown. A private operator halt stops new Gemini reservations. Local analysis and manual entry remain available without the provider. [SEC-02 configuration](DEPLOYMENT_RUNBOOK.md#sec-02-configuration-and-operator-controls)

@@ -11,6 +11,7 @@ import { GeminiQuotaError, openGeminiMeter, quotaReply } from './gemini-dispatch
 import type { GeminiMeter } from './gemini-dispatch.ts';
 import { leaseGrace, requestTimeout } from './gemini-quota-policy.ts';
 import type { QuotaEnv } from './gemini-quota-policy.ts';
+import { secureApiResponse } from '../shared/security-headers.ts';
 
 type Env = QuotaEnv & { GEMINI_API_KEY?: string };
 
@@ -126,7 +127,7 @@ async function handleScan(request:Request,key:string|undefined,send:typeof fetch
 }
 
 export default {
-  fetch(request: Request, env: Env) {
-    return handleRequest(request, env);
+  async fetch(request: Request, env: Env) {
+    return secureApiResponse(await handleRequest(request, env));
   },
 };

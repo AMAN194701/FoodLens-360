@@ -2,23 +2,32 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {copyFile,mkdtemp,rm,symlink} from 'node:fs/promises';
+import {copyFile,mkdtemp,readFile,rm,symlink} from 'node:fs/promises';
 import {request} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
+import {readAssetHeaders} from '../scripts/security-headers.ts';
+import {apiContentSecurityPolicy,securityHeaders} from '../shared/security-headers.ts';
 
 const project=process.cwd();
 const directory=await mkdtemp(join(tmpdir(),'foodlens-routing-'));
 const port=5196;
+const assetHeaders=readAssetHeaders(await readFile('dist/_headers','utf8'));
+const index=await readFile('dist/index.html','utf8');
+const mainScript=index.match(/<script[^>]*src="([^"]+)"/)?.[1];
+assert.ok(mainScript,'Expected the production script URL');
 function get(path,method='GET',navigate=false) {
   return new Promise((resolve,reject)=>{
     const call=request({host:'127.0.0.1',port,path,method,headers:navigate?{'Sec-Fetch-Mode':'navigate'}:{}},response=>{
       response.resume();
-      response.on('end',()=>resolve({status:response.statusCode,type:response.headers['content-type']??''}));
+      response.on('end',()=>resolve({status:response.statusCode,type:response.headers['content-type']??'',headers:response.headers}));
     });
     call.on('error',reject);
     call.end();
   });
+}
+function assertHeaders(response,expected,path) {
+  for (const [name,value] of Object.entries(expected)) assert.equal(response.headers[name.toLowerCase()],value,`${path}: ${name}`);
 }
 let server;
 let startup='';
@@ -39,21 +48,27 @@ try {
     if (attempt===99) throw new Error('Local routing Worker did not start.');
     await new Promise(resolve=>setTimeout(resolve,100));
   }
-  for (const path of ['/scanner','/comparison','/coach','/profile','/history','/account','/auth/callback','/reset-password']) {
+  for (const path of ['/','/scanner','/comparison','/coach','/profile','/history','/account','/signin','/auth/callback?code=synthetic','/reset-password']) {
     const result=await get(path,'GET',true);
     assert.equal(result.status,200,path);
     assert.match(result.type,/text\/html/,path);
+    assertHeaders(result,assetHeaders,path);
   }
   for (const [path,method,status] of [
-    ['/api/packaged-food/analyze','POST',503],['/api/packaged-food/catalogue','GET',400],['/api/coach','GET',404],['/api/coach','POST',404],['/api/planner','GET',405],['/api/missing','GET',404],
+    ['/api','GET',404],['/api/packaged-food/analyze','POST',503],['/api/packaged-food/catalogue','GET',400],['/api/coach','GET',404],['/api/coach','POST',404],['/api/planner','GET',405],['/api/missing','GET',404],
   ]) {
     const result=await get(path,method,method==='GET');
     assert.equal(result.status,status,path);
     assert.match(result.type,/application\/json/,path);
+    assertHeaders(result,{...securityHeaders,'Content-Security-Policy':apiContentSecurityPolicy,'Cache-Control':'no-store'},path);
+    assert.equal(result.headers['access-control-allow-origin'],undefined,path);
   }
-  assert.equal((await get('/sw.js')).status,200);
-  assert.equal((await get('/manifest.webmanifest')).status,200);
-  console.log('Local Wrangler passed SPA deep links, Worker-first API routing, API errors, manifest and service worker serving.');
+  for (const path of ['/index.html','/sw.js','/manifest.webmanifest',mainScript]) {
+    const result=await get(path);
+    assert.equal(result.status,200,path);
+    assertHeaders(result,assetHeaders,path);
+  }
+  console.log('Local Wrangler passed enforced headers on SPA deep links, API errors, and public and offline assets.');
   server.kill();
   await exited;
 } catch (failure) {

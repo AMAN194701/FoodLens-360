@@ -5,13 +5,19 @@ import {randomUUID} from 'node:crypto';
 import {createClient} from '@supabase/supabase-js';
 
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright-core');
-const services=JSON.parse(execFileSync('npx',['--yes','supabase','status','-o','json'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}));
+const cli=process.env.FOODLENS_TEST_SUPABASE_CLI;
+const workdir=process.env.FOODLENS_TEST_SUPABASE_WORKDIR;
+const previewDir=process.env.FOODLENS_TEST_CLOUD_BUILD;
+const serviceArgs=['status','-o','json',...(workdir?['--workdir',workdir]:[])];
+const services=JSON.parse(execFileSync(cli ?? 'npx',cli ? serviceArgs : ['--yes','supabase',...serviceArgs],
+  {encoding:'utf8',stdio:['ignore','pipe','ignore']}));
 assert.ok(['127.0.0.1','localhost'].includes(new URL(services.API_URL).hostname));
 const key=services.PUBLISHABLE_KEY??services.ANON_KEY;
 const smtp=services.MAILPIT_URL??services.INBUCKET_URL;
 const port=55173;
 const base=`http://127.0.0.1:${port}`;
-const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--host','127.0.0.1','--port',String(port),'--strictPort'],{
+const server=spawn(process.execPath,['node_modules/vite/bin/vite.js',...(previewDir?['preview','--outDir',previewDir]:[]),
+  '--host','127.0.0.1','--port',String(port),'--strictPort'],{
   stdio:['ignore','pipe','inherit'],env:{...process.env,VITE_SUPABASE_URL:services.API_URL,VITE_SUPABASE_PUBLISHABLE_KEY:key,VITE_SUPABASE_GOOGLE_ENABLED:''},
 });
 const suffix=randomUUID().slice(0,8);
@@ -43,7 +49,12 @@ try {
   browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined});
   const page=await browser.newPage({viewport:{width:1280,height:850}});
   page.setDefaultTimeout(10_000);
-  await page.goto(base+'/');
+  const navigation=await page.goto(base+'/');
+  if (previewDir) {
+    const policy=navigation.headers()['content-security-policy'];
+    const connect=policy?.split('; ').find((directive)=>directive.startsWith('connect-src '));
+    assert.equal(connect,`connect-src 'self' ${new URL(services.API_URL).origin}`);
+  }
   await page.evaluate(({key,data})=>localStorage.setItem(key,JSON.stringify(data)),{key:guestKey,data:localProfile('Private guest profile')});
   await page.goto(base+'/create-account');
   const start=async(address)=>{

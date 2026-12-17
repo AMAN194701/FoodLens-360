@@ -4,11 +4,13 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { translate } from '../src/features/i18n/locale.ts';
+import { readAssetHeaders } from '../scripts/security-headers.ts';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const artifacts = process.env.FOODLENS_MANUAL_ARTIFACTS || join(tmpdir(), 'foodlens-manual-entry-verification');
 await mkdir(artifacts, { recursive: true });
 const dist = resolve('dist');
+const headers = readAssetHeaders(await readFile(join(dist, '_headers'), 'utf8'));
 const types = { html: 'text/html', js: 'application/javascript', css: 'text/css', svg: 'image/svg+xml',
   png: 'image/png', webp: 'image/webp', webmanifest: 'application/manifest+json' };
 const api = [];
@@ -24,7 +26,7 @@ const server = createServer(async (request, response) => {
   if (!file.startsWith(dist + sep)) return response.writeHead(404).end();
   try {
     const contents = await readFile(file);
-    response.writeHead(200, { 'Content-Type': types[file.split('.').at(-1)] || 'application/octet-stream' }).end(contents);
+    response.writeHead(200, { ...headers, 'Content-Type': types[file.split('.').at(-1)] || 'application/octet-stream' }).end(contents);
   } catch {
     response.writeHead(404).end();
   }
@@ -59,7 +61,8 @@ try {
         profiles:[{id:'offline',name:'Test profile',goals:['balanced'],allergies:['milk','soy'],custom:''}]}));
     });
     await context.setOffline(true);
-    await page.reload();
+    const offlinePage = await page.reload();
+    assert.equal(offlinePage.headers()['content-security-policy'], headers['content-security-policy']);
     await page.getByRole('combobox',{name:'Language'}).selectOption(lang);
     await page.getByRole('combobox',{name:t('Colour theme')}).selectOption(theme);
     assert.equal(await page.locator('html').getAttribute('lang'),lang);
