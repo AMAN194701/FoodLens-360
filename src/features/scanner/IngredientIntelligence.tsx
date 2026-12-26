@@ -12,7 +12,6 @@ export function IngredientIntelligence({ readings, manual = false }: { readings:
   const {t:uiText}=useLanguage();
   const [query, setQuery] = useState('');
   const [selection, setSelection] = useState<string>();
-  const [showAll, setShowAll] = useState(false);
   const id = useId();
   const ingredients = ingredientInsights(readings);
   const visible = ingredients.filter((entry) => matchesIngredient(entry, query));
@@ -28,24 +27,6 @@ export function IngredientIntelligence({ readings, manual = false }: { readings:
       {!ingredients.length ? <p className="muted mt-1">{manual ? uiText('No ingredients entered') : 'No readable ingredients or additives. Add a clear photo of the ingredient list.'}</p> : (
         <>
           <p className="muted mt-1">See what each ingredient does and what the label can tell you about it.</p>
-          {!showAll && (
-            <div className="ingredient-compact">
-              <h4 className="font-semibold mt-2">Main ingredients</h4>
-              <ol className="ingredient-compact-list">
-                {mains.slice(0, 6).map((entry) => <li key={entry.printed}><strong>{entry.info?.name ?? entry.printed}</strong>{entry.info?.category && <span className="muted"> · {entry.info.category}</span>}</li>)}
-              </ol>
-              {mains.length > 6 && <p className="muted text-sm">+ {mains.length - 6} more in the full list</p>}
-              {additives.length > 0 && <>
-                <h4 className="font-semibold mt-3">Additives ({additives.length})</h4>
-                <ul className="ingredient-compact-list">
-                  {additives.slice(0, 6).map((entry) => <li key={entry.printed}><strong>{entry.info?.name ?? entry.printed}</strong><span className="muted"> · {entry.printed}</span></li>)}
-                </ul>
-                {additives.length > 6 && <p className="muted text-sm">+ {additives.length - 6} more in the full list</p>}
-              </>}
-              <button type="button" className="button secondary mt-3" onClick={() => setShowAll(true)}>{uiText('Show all ingredients')}</button>
-            </div>
-          )}
-          {showAll && <>
           <DetailPanels selection={active?.printed ?? ""} label="Selected ingredient information" menu={<>
             <label className="field-label ingredient-search">{uiText("Find an ingredient")}<span><Search size={17} aria-hidden="true" /><input type="search" className="field" placeholder="Name, synonym or INS/E code"
                 value={query} onChange={(event) => setQuery(event.target.value)} /></span>
@@ -64,8 +45,6 @@ export function IngredientIntelligence({ readings, manual = false }: { readings:
               {active ? <IngredientDetail entry={active} /> : <p className="muted">No matching scanned ingredients. Try a different name or a code like 903.</p>}
             </section>
           </DetailPanels>
-          <button type="button" className="button secondary mt-3" onClick={() => setShowAll(false)}>{uiText('Show fewer ingredients')}</button>
-          </>}
         </>
       )}
     </ResultCollapsible>

@@ -3,7 +3,7 @@ import { normalized } from './label-text.ts';
 import type { Analysis, Reading } from './packaged-food.ts';
 import type { Nutrient } from './nutrients.ts';
 
-export type LabelResult = Pick<Extract<Analysis, { status: 'success' }>, 'readings' | 'conflicts' | 'nutrients' | 'nutrientConflicts' | 'source' | 'manual'>;
+export type LabelResult = Pick<Extract<Analysis, { status: 'success' }>, 'readings' | 'conflicts' | 'nutrients' | 'nutrientConflicts' | 'source' | 'manual' | 'nutritionEvidenceRejected'>;
 export type NutritionView = 'printed' | 'hundred_g' | 'hundred_ml' | 'serving';
 export type ServingBasis = { amount: number; unit: 'g' | 'mL'; sources: Reading[] };
 export type DisplayNutrient = Nutrient & { calculated: boolean; sources: Nutrient[] };

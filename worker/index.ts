@@ -48,15 +48,13 @@ export async function handleRequest(request: Request, env: Env, send: typeof fet
   // An injected transport without a binding exists only as an in-process test seam.
   if (send!==fetch && !env.GEMINI_QUOTA) return run(request);
   if (!key && route==='scan') return run(request);
-  const unavailable=route==='planner' ? 'Gemini is temporarily unavailable. Using your local plan.'
-    : geminiFailures.unavailable.error;
-  if (!key) return json({error:unavailable},503);
+  if (!key) return quotaReply(new GeminiQuotaError(503),route);
   let meter:GeminiMeter;
   try {
     meter=await openGeminiMeter(request,env,route);
   } catch (failure) {
     const error=failure instanceof GeminiQuotaError ? failure : new GeminiQuotaError(503);
-    return quotaReply(error,error.status===429 ? 'Gemini quota reached.' : unavailable,error.status===429 ? 'analysis_rate_limited' : 'gemini_unavailable');
+    return quotaReply(error,route);
   }
   try {
     // Expiry also bounds body reads. Reserve a short buffer for releasing the lease.
@@ -76,8 +74,7 @@ async function handleScan(request:Request,key:string|undefined,send:typeof fetch
   if (!key) return json({ code: 'gemini_missing_key', error: 'The analysis service is missing its Gemini API key. Check the Worker configuration.' }, 503);
 
   const retryAfter=admit?.((request.headers.get('CF-Connecting-IP')??'shared').slice(0,64))??0;
-  if (retryAfter) return json({code:'analysis_rate_limited',error:'The scanner is busy. Try again shortly.',retryAfter},429,
-    {'Retry-After':String(retryAfter)});
+  if (retryAfter) return quotaReply(new GeminiQuotaError(429,retryAfter),'scan');
 
   const cancelled = () => json({code:'analysis_cancelled',error:'Analysis cancelled.'},499);
   if (request.signal.aborted) return cancelled();
@@ -96,7 +93,7 @@ async function handleScan(request:Request,key:string|undefined,send:typeof fetch
     if (request.signal.aborted) return cancelled();
     if (result.status !== 'success') return json(result);
     if (!result.nutrients.some((entry) => entry.value !== null)
-      && (result.nutrients.length > 0 || result.readings.some((reading) => reading.field === 'serving_size'))) {
+      && (result.nutritionEvidenceRejected || result.nutrients.length > 0 || result.readings.some((reading) => reading.field === 'serving_size'))) {
       result = await recoverNutritionTables(images, result, key, send, request.signal,meter);
       if (request.signal.aborted) return cancelled();
     }
@@ -106,11 +103,9 @@ async function handleScan(request:Request,key:string|undefined,send:typeof fetch
   } catch (error) {
     if (request.signal.aborted) return cancelled();
     if (error instanceof GeminiQuotaError) {
-      const quota=error.status===429;
       const reference=error.upstream ? crypto.randomUUID() : undefined;
       if (reference) console.warn('Gemini analysis failed',{reference,kind:'quota',upstreamStatus:429});
-      return quotaReply(error,quota ? 'Gemini’s free-tier request limit was reached. Try again later. If the daily quota is exhausted, wait for it to reset.'
-        : geminiFailures.unavailable.error,quota ? (error.upstream ? 'gemini_quota' : 'analysis_rate_limited') : 'gemini_unavailable',reference);
+      return quotaReply(error,'scan',reference);
     }
     const reference = crypto.randomUUID();
     if (error instanceof GeminiError) {

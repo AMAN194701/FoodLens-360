@@ -163,7 +163,9 @@ function ResultSections({ result, order, limited, scan, imageUrl, includeClaims 
       <section className="analysis-group" aria-label={uiText("Nutrition")}>
         <ResultCollapsible title="Nutrition details" summary={uiText('Energy, macronutrients, minerals and more')}>
         {!result.nutrients.some(({ value }) => value !== null) && !result.nutrientConflicts.length && (
-          <p className="muted mt-2">{manual ? uiText('No nutrient amounts entered') : 'We couldn’t read the nutrition amounts. Try a clear, close-up photo of the whole nutrition label, including the headings.'}</p>
+          <p className="muted mt-2">{manual ? uiText('No nutrient amounts entered') : result.nutritionEvidenceRejected
+            ? uiText('We left out the nutrition amounts because they did not pass the label evidence checks.')
+            : 'We couldn’t read the nutrition amounts. Try a clear, close-up photo of the whole nutrition label, including the headings.'}</p>
         )}
         {options.length > 1 && serving && (
           <div className="nutrition-options">

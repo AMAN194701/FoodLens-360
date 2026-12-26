@@ -208,6 +208,22 @@ test('planner API payload excludes private personal fields and Worker rejects in
   assert.equal(localOnly.ai, false);
 });
 
+test('planner fallback preserves the local plan and distinguishes AI failure notices', async () => {
+  for (const [status, code, expected] of [
+    [429, 'analysis_rate_limited', /FoodLens.*local.*request limit/i],
+    [429, 'gemini_quota', /Gemini.*temporarily limiting requests/i],
+    [503, 'gemini_unavailable', /Gemini personalization is temporarily unavailable/i],
+  ]) {
+    const result = await generatePersonalizedPlan(defaultIntake(), [], { consent: true,
+      send: async () => Response.json({ code }, { status, headers: { 'Retry-After': '20' } }),
+    });
+    assert.equal(result.ai, false);
+    assert.equal(result.plan.days.length, 7);
+    assert.match(result.notice, expected);
+    assert.equal(result.retryAfter, status === 429 ? 20 : undefined);
+  }
+});
+
 test('planner workspace storage keys isolate workspaces and clamp malformed records', () => {
   assert.notEqual(plannerStorageKey('guest'), plannerStorageKey('acct-1'));
   assert.deepEqual(readPlannerWorkspace('{"version":1,"savedPlans":[{"invalid":true}]}').savedPlans, []);

@@ -61,16 +61,18 @@ export type ManualLabel = {
   contains: string[]; mayContain: string[]; statementRead: boolean | null;
 };
 export type ManualAnalysis = Readings & { status: 'success'; source: 'manual'; manual: ManualLabel; issues: [];
-  summaryOrder?: never; userConfirmed?: never; photoSources?: never };
+  summaryOrder?: never; userConfirmed?: never; photoSources?: never; nutritionEvidenceRejected?: never };
 
 export type Analysis =
-  | ({ status: 'success'; source?: never; manual?: never; issues: Issue[]; summaryOrder?: string[]; userConfirmed?: boolean; photoSources?: { photo: number; readingCount: number; nutrientCount: number }[] } & Readings)
+  | ({ status: 'success'; source?: never; manual?: never; issues: Issue[]; summaryOrder?: string[]; userConfirmed?: boolean;
+    photoSources?: { photo: number; readingCount: number; nutrientCount: number }[]; nutritionEvidenceRejected?: true } & Readings)
   | ManualAnalysis
   | { status: 'uncertain'; sources: ({ photo: number } & Readings)[]; issues: Issue[] }
   | { status: 'different_products' | 'unreadable'; issues: Issue[] };
 
 const quantitativeFields = new Set<Field>(['mrp', 'package_weight', 'serving_size']);
 const maxObservations = 150;
+const foodCategoryCaption = /^(?:[\p{L}\p{M}-]+[ \t]+){0,5}(?:confectionery|chocolate|cand(?:y|ies)|biscuits?|cookies?|crackers?|cereals?|snacks?|beverages?|juices?|yoghurts?|yogurts?)\.[ \t\r\n]+/iu;
 
 function isField(value: unknown): value is Field {
   return typeof value === 'string' && Object.hasOwn(fieldLabels, value);
@@ -78,12 +80,18 @@ function isField(value: unknown): value is Field {
 
 function ingredientReading(raw: unknown, photo: number, fromProvider: boolean) {
   const block = readText(raw, 3500);
-  if (!block || (fromProvider && (!isLabelEvidence(block) || !ingredientHeading.test(block)))) return;
-  const lines = block.split(/\n/);
+  if (!block || (fromProvider && !isLabelEvidence(block))) return;
+  // Some packages print a food category directly before the ingredient heading.
+  // Keep the full quote as evidence and require a marked heading after the caption.
+  const caption = fromProvider ? foodCategoryCaption.exec(block)?.[0] : undefined;
+  const label = caption ? block.slice(caption.length) : block;
+  const heading = ingredientHeading.exec(label)?.[0];
+  if (fromProvider && (!heading || (caption && !/[:：–-]$/u.test(heading.trim())))) return;
+  const lines = label.split(/\n/);
   const section = lines.findIndex((line, index) => index > 0
     && (isPrecautionaryLabel(line) || (declarationHeading.test(line) && !/^contains\s+permitted/i.test(line.trim()))
       || /^\s*(?:nutrition(?:al)?\b|storage\b|पोषण|भंडारण|પોષણ|સંગ્રહ)/iu.test(line)));
-  const value = (section < 0 ? block : lines.slice(0, section).join('\n')).replace(ingredientHeading, '').trim();
+  const value = (section < 0 ? label : lines.slice(0, section).join('\n')).replace(ingredientHeading, '').trim();
   if (!value) return;
   // Keep context from the exact block even when an adjacent warning is already a separate observation.
   return parseReading({ field: 'ingredients', value, unit: '', basis: '', evidence: block }, photo);
@@ -178,6 +186,7 @@ export function normalizeAnalysis(raw: unknown, photoCount: number, fromProvider
   const photos: (PhotoIdentity & { nutrients: Nutrient[] })[] = [];
   const seen = new Set<number>();
   let multipleInFrame = false;
+  let rejectedNutrition = false;
   const different = batch.relationship === 'different_products';
 
   for (const rawPhoto of batch.photos) {
@@ -211,6 +220,11 @@ export function normalizeAnalysis(raw: unknown, photoCount: number, fromProvider
       continue;
     }
     const nutrients = extractNutrients(item, item.photo, fromProvider);
+    if (fromProvider && !rejectedNutrition && !nutrients.some(({ value }) => value !== null)) {
+      // Check whether the structured transcription attempted any numeric amounts.
+      // Use only this diagnostic; the pre-evidence results never become readings.
+      rejectedNutrition = extractNutrients(item, item.photo).some(({ value }) => value !== null);
+    }
     let ingredients = ingredientReading(item.ingredientsEvidence, item.photo, fromProvider);
     for (const observation of item.observations) {
       const entry = asRecord(observation);
@@ -251,6 +265,8 @@ export function normalizeAnalysis(raw: unknown, photoCount: number, fromProvider
   return {
     status: 'success', issues,
     ...merged,
+    ...(rejectedNutrition && !merged.nutrientConflicts.length && !merged.nutrients.some(({ value }) => value !== null)
+      && { nutritionEvidenceRejected: true as const }),
   };
 }
 
@@ -420,6 +436,9 @@ export function isAnalysis(value: unknown, photoCount = maxPhotos): value is Ana
   })) return false;
   if (result.status === 'different_products' || result.status === 'unreadable') return true;
   if (result.status === 'success') return validReadings(result, photoRef)
+    && (result.nutritionEvidenceRejected === undefined || (result.nutritionEvidenceRejected === true
+      && Array.isArray(result.nutrients) && result.nutrients.every((entry) => asRecord(entry)?.value === null)
+      && Array.isArray(result.nutrientConflicts) && result.nutrientConflicts.length === 0))
     && (result.userConfirmed === undefined || typeof result.userConfirmed === 'boolean')
     && (result.photoSources === undefined || (Array.isArray(result.photoSources) && result.photoSources.every((entry: unknown) => {
       const source = asRecord(entry);

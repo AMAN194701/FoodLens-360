@@ -9,13 +9,14 @@ const ledgerTimeout=2500;
 export class GeminiQuotaError extends Error {
   readonly status:429|503;
   readonly retryAfter?:number;
-  readonly upstream:boolean;
-  constructor(status:429|503,retryAfter?:number,upstream=false) {
+  readonly source:'local'|'provider'|'provider_cooldown';
+  constructor(status:429|503,retryAfter?:number,source:GeminiQuotaError['source']='local') {
     super('Gemini capacity unavailable');
     this.status=status;
     this.retryAfter=retryAfter;
-    this.upstream=upstream;
+    this.source=source;
   }
+  get upstream() { return this.source==='provider'; }
 }
 
 function loopback(url:URL) {
@@ -53,7 +54,8 @@ export async function openGeminiMeter(request:Request,env:QuotaEnv,route:GeminiR
       });
       if (response.status===204) return;
       const result=asRecord(await response.json());
-      if (response.status===429) throw new GeminiQuotaError(429,retrySeconds(String(result?.retryAfter ?? '')));
+      if (response.status===429) throw new GeminiQuotaError(429,retrySeconds(String(result?.retryAfter ?? '')),
+        result?.reason==='provider_cooldown' ? 'provider_cooldown' : 'local');
       const expires=result?.expires;
       if (response.ok && typeof expires==='number' && Number.isSafeInteger(expires) && expires>Date.now()) return expires;
       throw new GeminiQuotaError(503);
@@ -70,7 +72,7 @@ export async function openGeminiMeter(request:Request,env:QuotaEnv,route:GeminiR
   return {
     expires,
     async reserve(stage:GeminiStage) {
-      if (paused!==undefined) throw new GeminiQuotaError(429,paused);
+      if (paused!==undefined) throw new GeminiQuotaError(429,paused,'provider_cooldown');
       const call=crypto.randomUUID();
       const deadline=await operation('reserve',{id:call,request:id,model,stage});
       if (deadline===undefined) throw new GeminiQuotaError(503);
@@ -86,7 +88,14 @@ export async function openGeminiMeter(request:Request,env:QuotaEnv,route:GeminiR
 
 export type GeminiMeter = Awaited<ReturnType<typeof openGeminiMeter>>;
 
-export function quotaReply(error:GeminiQuotaError,message:string,code='gemini_unavailable',reference?:string) {
+export function quotaReply(error:GeminiQuotaError,route:GeminiRoute,reference?:string) {
+  const code=error.status!==429 ? 'gemini_unavailable' : error.source==='local' ? 'analysis_rate_limited' : 'gemini_quota';
+  const messages={
+    gemini_unavailable:'The FoodLens AI service is temporarily unavailable. Try again later.',
+    analysis_rate_limited:'FoodLens has reached its local AI request limit. Try again later.',
+    gemini_quota:'Gemini is temporarily limiting requests. Try again later.',
+  };
+  const message=messages[code]+(route==='planner' ? ' Your local meal plan is still ready.' : '');
   const headers=new Headers({'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
   if (error.retryAfter) headers.set('Retry-After',String(error.retryAfter));
   return Response.json({error:message,code,retryAfter:error.retryAfter,reference},{status:error.status,headers});
@@ -137,7 +146,7 @@ export async function dispatchGemini<T>(stage:GeminiStage,key:string,transport:t
     if (response.status===429) {
       const seconds=await providerRetry(response,signal);
       await meter?.cooldown(seconds);
-      throw new GeminiQuotaError(429,seconds,true);
+      throw new GeminiQuotaError(429,seconds,'provider');
     }
     const {status,ok}=response;
     const raw=status>=300 && status<400 ? '' : await boundedText(response,ok ? successLimits[stage] : errorLimit,signal);

@@ -264,7 +264,7 @@ export function Coach() {
       )}
 
       {mode === 'questionnaire' && notice && (
-        <p className="muted text-sm mt-3" role="status"><Sparkles size={14} className="inline mr-1" aria-hidden="true" />{notice}</p>
+        <p className="muted text-sm mt-3" role="status"><Sparkles size={14} className="inline mr-1" aria-hidden="true" />{uiText(notice)}</p>
       )}
     </>
   );

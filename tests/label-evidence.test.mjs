@@ -74,6 +74,77 @@ test('provider table amounts require matching printed headings, ordered row quot
   assert.equal(foodLensMatch(result, []).status, 'insufficient');
 });
 
+test('a printed nutrition caption before matching column headings does not erase the biscuit panel', async () => {
+  // Use the repository's Parle-G Gold values with a mocked layout transcription.
+  const headings = ['Per 100 g', '% RDA'];
+  const rows = [
+    row('Energy (kcal)', '', ['462', '']), row('Protein (g)', '', ['6.7', '']),
+    row('Added sugars (g)', '', ['26.9', '']), row('Trans fat (g)', '', ['0', '']),
+  ];
+  const headingEvidence = 'Nutritional Information (Approximate Values)\nPer 100 g | % RDA';
+  const mocked = batch(photo({ nutritionTables: [{ headings, headingEvidence, rows }] }));
+  const response = await handleRequest(request(), { GEMINI_API_KEY: 'synthetic' }, async () => envelope(mocked));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.ok(isAnalysis(result, 1));
+  assert.deepEqual(result.nutrients.map(({ id, value, unit, basis }) => [id, value, unit, basis]), [
+    ['energy', 462, 'kcal', 'Per 100 g'], ['protein', 6.7, 'g', 'Per 100 g'],
+    ['added_sugars', 26.9, 'g', 'Per 100 g'], ['trans_fat', 0, 'g', 'Per 100 g'],
+  ]);
+  assert.deepEqual(result.nutrientConflicts, []);
+  const match = foodLensMatch(result, ['weight_management']);
+  assert.equal(match.completeness.count, 3);
+  assert.ok(match.completeness.percent > 0);
+
+  for (const badHeading of [
+    'Nutritional Information (Approximate Values)\n% RDA | Per 100 g',
+    'Nutritional Information (Approximate Values)\nPer serving | % RDA',
+    'Nutritional Information (Approximate Values)\nPer 100 g | Per serving | % RDA',
+    roleLines[2] + '\n' + headingEvidence,
+  ]) {
+    assert.deepEqual(scan(photo({ nutritionTables: [{ headings, headingEvidence: badHeading, rows }] })).nutrients, []);
+  }
+});
+
+test('a single printed row unit supports a duplicate structured unit only when their tokens agree', () => {
+  const result = scan(photo({ nutritionTables: [table([
+    row('Protein (g)', 'g', ['6.7'], 'Protein (g) 6.7'),
+    row('Added sugars (g)', 'g', ['26.9'], 'Added sugars (g) 26.9'),
+    row('Sodium (mg)', 'g', ['200'], 'Sodium (mg) 200'),
+    row('Calcium (mg)', 'mg', ['0'], 'Calcium (mg) 20'),
+    row('Fibre', 'g', ['4'], 'Fibre 4'),
+    row('Fat (g)', 'g', ['3'], 'Fat (g) 3 mg'),
+  ])] }));
+  assert.deepEqual(result.nutrients.map(({ id, value, evidence }) => [id, value, evidence]), [
+    ['protein', 6.7, 'Per 100 g\nProtein (g) 6.7'], ['added_sugars', 26.9, 'Per 100 g\nAdded sugars (g) 26.9'],
+  ]);
+});
+
+test('recovery can retry rejected transcriptions without a serving size, while unreadable cells supply nothing', async () => {
+  for (const [quality, firstRow, shouldRecover, recoveryAllowed] of [
+    ['readable', row('Protein', 'g', ['6.7'], 'Protein g 67'), true, true],
+    ['readable', row('Protein', 'g', ['6.7'], 'Protein g 67'), true, false],
+    ['readable', row('Protein', 'g', ['—']), false, false],
+    ['unreadable', row('Protein', 'g', ['6.7']), false, false],
+  ]) {
+    const primary = batch(photo({ quality, nutritionTables: [table([firstRow])] }));
+    const recovered = { photos: [{ photo: 1, nutritionTables: [table([row('Protein', 'g', ['6.7'])])] }] };
+    const calls = [];
+    const response = await handleRequest(request(), { GEMINI_API_KEY: 'synthetic' }, async (_url, init) => {
+      calls.push(JSON.parse(init.body).generationConfig.maxOutputTokens);
+      if (calls.length === 1) return envelope(primary);
+      return recoveryAllowed ? envelope(recovered) : new Response(null, { status: 429 });
+    });
+    assert.equal(response.status, 200);
+    const result = await response.json();
+    assert.deepEqual(calls, shouldRecover ? [16000, 8000] : [16000], quality + ': ' + firstRow.evidence);
+    assert.ok(isAnalysis(result, 1));
+    assert.deepEqual(result.nutrients?.map(({ value, capture }) => [value, capture]) ?? [], recoveryAllowed ? [[6.7, 'nutrition_recovery']] : []);
+    assert.equal(result.nutritionEvidenceRejected, shouldRecover && !recoveryAllowed ? true : undefined);
+    if (quality === 'unreadable') assert.equal(result.status, 'unreadable');
+  }
+});
+
 test('standalone evidence binds the amount, its unit and its printed basis to the named nutrient', () => {
   const result = scan(photo({ nutrientStatements: [
     { ...nutrient('Protein', '8', 'g'), evidence: 'Protein 2 g; Fibre 8 g Per 100 g' },
@@ -96,6 +167,83 @@ test('RDA remains separate from amounts and maintains the printed photo source',
   assert.deepEqual(result.nutrients.map(({ value, unit, photo, rda }) => [value, unit, photo, rda?.value]),
     [[2, 'mg', 1, undefined], [null, null, 1, 20]]);
   assert.ok(isAnalysis(result, 1));
+});
+
+const biscuitRowsWithBlankRda = [
+  row('Protein (g)', '', ['6.7', ''], 'Protein (g) 6.7 -'),
+  row('Carbohydrates (g)', '', ['75.9', ''], 'Carbohydrates (g) 75.9 -'),
+  row('Total Sugars (g)', '', ['27.7', ''], 'Total Sugars (g) 27.7 -'),
+];
+
+test('Parle-G Gold per-100-g amounts survive a printed dash in each adjacent RDA cell', async () => {
+  const mocked = batch(photo({ nutritionTables: [table(biscuitRowsWithBlankRda, ['Per 100 g', '% RDA'])] }));
+  const stages = [];
+  const response = await handleRequest(request(), { GEMINI_API_KEY: 'synthetic' }, async (_url, init) => {
+    stages.push(JSON.parse(init.body).generationConfig.maxOutputTokens);
+    return envelope(mocked);
+  });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.ok(isAnalysis(result, 1));
+  assert.deepEqual(result.nutrients.map(({ id, value, unit, basis, rda }) => [id, value, unit, basis, rda]), [
+    ['protein', 6.7, 'g', 'Per 100 g', undefined], ['carbohydrates', 75.9, 'g', 'Per 100 g', undefined],
+    ['sugars', 27.7, 'g', 'Per 100 g', undefined],
+  ]);
+  assert.ok(result.nutrients.every(({ evidence }) => evidence.endsWith(' -')));
+  assert.deepEqual(stages, [16000]);
+  const match = foodLensMatchOnBasis(result, [], 'hundred_g');
+  assert.deepEqual(match.completeness, { count: 1, total: 5, percent: 20 });
+  assert.equal(match.criteria.find(({ id }) => id === 'fibre').impact, 'unavailable');
+  assert.equal(match.criteria.find(({ id }) => id === 'added_sugars').impact, 'unavailable');
+});
+
+test('missing RDA cells tolerate only missing markers and keep printed zeroes distinct', () => {
+  const result = scan(photo({ nutritionTables: [table([
+    row('Trans fat (g)', '', ['0'], 'Trans fat (g) 0 —'),
+    row('Vitamin C', 'mg', ['15', '–'], 'Vitamin C mg 15'),
+    row('Sodium', 'mg', ['—', '0%']),
+    row('Fibre (g)', '', ['', ''], 'Fibre (g) —'),
+    row('Total fat (g)', '', ['—', '—']),
+    row('Calcium', 'mg', ['10', ''], 'Calcium mg 10 0%'),
+    row('Iron', 'mg', ['4', '0%'], 'Iron mg 4 —'),
+    row('Potassium', 'mg', ['', ''], 'Potassium mg 0 —'),
+  ], ['Per 100 g', '% RDA'])] }));
+  assert.deepEqual(result.nutrients.map(({ id, value, rda }) => [id, value, rda?.value]), [
+    ['trans_fat', 0, undefined], ['vitamin_c', 15, undefined], ['sodium', null, 0],
+  ]);
+  assert.ok(isAnalysis(result, 1));
+});
+
+test('optional RDA dashes stay in their own slots without masking negative amounts or mismatched evidence', () => {
+  const headings = ['Per 100 g', '% RDA', 'Per serving'];
+  const result = scan(photo({ nutritionTables: [table([
+    row('Protein', 'g', ['6.7', '', '2'], 'Protein g 6.7 | - | 2'),
+    row('Total fat', 'g', ['7', '', '2'], 'Total fat g 7 -2'),
+    row('Saturated fat', 'g', ['3', '', '1'], 'Saturated fat g 3 - 1'),
+    row('Fibre', 'g', ['4', '', '1'], 'Fibre g 4 | 1 | —'),
+    row('Zinc', 'mg', ['6', '', '2'], 'Zinc mg 66 | — | 2'),
+    row('Calcium', 'mg', ['6', '', '2'], 'Calcium mg 6 | — | 2\n' + roleLines[0]),
+  ], headings), table([
+    row('Iron', 'mg', ['', '2'], 'Iron mg — | 2'),
+    row('Sodium', 'mg', ['', '100'], 'Sodium mg -100'),
+  ], ['% RDA', 'Per 100 g'])] }));
+  assert.deepEqual(result.nutrients.map(({ id, value, basis }) => [id, value, basis]), [
+    ['protein', 6.7, 'Per 100 g'], ['protein', 2, 'Per serving'], ['iron', 2, 'Per 100 g'],
+  ]);
+});
+
+test('three usable criteria can report 55% weighted completeness after restoring a label amount', () => {
+  // Add synthetic scoring rows independently of the three referenced biscuit rows.
+  const result = scan(photo({ nutritionTables: [table([
+    ...biscuitRowsWithBlankRda, row('Added sugars', 'g', ['8', '5%']), row('Sodium', 'mg', ['150', '2%']),
+  ], ['Per 100 g', '% RDA'])] }));
+  const match = foodLensMatchOnBasis(result, ['lower_sugar', 'higher_fibre'], 'hundred_g');
+  assert.deepEqual(match.criteria.map(({ id, weight, impact }) => [id, weight, impact !== 'unavailable']), [
+    ['protein', 1, true], ['fibre', 4, false], ['added_sugars', 4, true], ['sodium', 1, true], ['saturated_fat', 1, false],
+  ]);
+  assert.deepEqual(match.completeness, { count: 3, total: 5, percent: 55 });
+  assert.equal(match.status, 'scored');
+  assert.equal(match.provisional, true);
 });
 
 test('unreadable and mismatched photo references do not contribute evidence', () => {
@@ -132,6 +280,25 @@ test('ingredient sections and additive identifiers need context, and qualifiers 
     ['water, salt, raising agent (INS 500).']);
   assert.deepEqual(result.readings.filter(({ field }) => field === 'additives').map(({ value }) => value), ['INS 500']);
   assert.deepEqual(result.readings.find(({ field }) => field === 'marketing_claims').claimContext, { qualifiers: [], uncertain: true });
+});
+
+test('a food category caption still requires an explicit ingredient heading and a clean quote', () => {
+  const evidence = 'Roasted Cereal.\nसामग्री: जौ, चीनी';
+  const fallback = scan(photo({ observations: [reading('ingredients', 'जौ, चीनी', evidence)] }));
+  assert.deepEqual(fallback.readings.find(({ field }) => field === 'ingredients'), {
+    field: 'ingredients', value: 'जौ, चीनी', unit: '', basis: '', evidence, photo: 1,
+  });
+
+  for (const quote of [
+    'Quality promise. Ingredients: water, salt',
+    'Roasted Cereal. May contain: milk',
+    'Roasted Cereal. Ingredients mentioned in the nutrition table',
+    'Roasted Cereal. Storage: refer to Ingredients: water, salt',
+    ...roleLines.map((line) => `Roasted Cereal. Ingredients: water, salt\nStorage: Keep cool\n${line}`),
+  ]) {
+    const result = scan(photo({ ingredientsEvidence: quote }));
+    assert.equal(result.readings.some(({ field }) => field === 'ingredients'), false, quote);
+  }
 });
 
 test('a printed absence claim or a missing statement cannot imply allergen freedom', () => {

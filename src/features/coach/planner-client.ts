@@ -1,5 +1,6 @@
 import { plannerPath, validatePlannerApiResponse } from '../../../shared/planner.ts';
 import type { MealPlan, PlannerIntake, ReviewReason } from '../../../shared/planner.ts';
+import { asRecord } from '../../../shared/label-text.ts';
 import {
   applyGeminiMealSchedule,
   buildPlannerApiPayload,
@@ -14,6 +15,9 @@ export type GeneratePlanResult = {
   notice?: string;
   retryAfter?: number;
 };
+
+const rateLimitedNotice = 'AI requests are temporarily limited. Generated your plan locally using FoodLens nutrition rules.';
+const unavailableNotice = 'Gemini personalization is temporarily unavailable. Generated your plan locally using FoodLens nutrition rules.';
 
 export async function generatePersonalizedPlan(
   intake: PlannerIntake,
@@ -36,7 +40,7 @@ export async function generatePersonalizedPlan(
     return {
       plan: localPlan,
       ai: false,
-      notice: 'Gemini is temporarily rate limited. Generated your plan locally with reviewed Indian dietary rules.',
+      notice: rateLimitedNotice,
     };
   }
 
@@ -58,11 +62,14 @@ export async function generatePersonalizedPlan(
 
     if (response.status === 429) {
       const wait = Number(response.headers.get('Retry-After'));
+      const code = asRecord(await response.json().catch(() => undefined))?.code;
       return {
         plan: localPlan,
         ai: false,
         retryAfter: Number.isFinite(wait) && wait > 0 ? Math.min(wait, 86_400) : 60,
-        notice: 'Gemini quota reached. Generated your plan locally using FoodLens nutrition rules.',
+        notice: code === 'analysis_rate_limited' ? 'FoodLens has reached its local AI request limit. Generated your plan locally using FoodLens nutrition rules.'
+          : code === 'gemini_quota' ? 'Gemini is temporarily limiting requests. Generated your plan locally using FoodLens nutrition rules.'
+            : rateLimitedNotice,
       };
     }
 
@@ -70,7 +77,7 @@ export async function generatePersonalizedPlan(
       return {
         plan: localPlan,
         ai: false,
-        notice: 'Gemini personalization is unavailable. Generated your plan locally using FoodLens nutrition rules.',
+        notice: unavailableNotice,
       };
     }
 
@@ -92,7 +99,7 @@ export async function generatePersonalizedPlan(
     return {
       plan: localPlan,
       ai: false,
-      notice: 'Gemini personalization is unavailable. Generated your plan locally using FoodLens nutrition rules.',
+      notice: unavailableNotice,
     };
   }
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { normalizeAnalysis } from '../shared/packaged-food.ts';
+import { translate } from '../src/features/i18n/locale.ts';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright-core');
 const port = 5183;
@@ -176,15 +177,24 @@ try {
   await nutrition.getByText('Example chocolate candy',{exact:true}).waitFor();
   assert.equal(await details.evaluate((element)=>element.scrollTop),0);
   assert.deepEqual(await measure(),before);
-  await ingredients.getByRole('button',{name:/Ingredient Intelligence/}).click();
-  await ingredients.getByRole('button',{name:'Show all ingredients'}).click();
+  const ingredientToggle = ingredients.getByRole('button',{name:/Ingredient Intelligence/});
+  const search = ingredients.getByRole('searchbox',{name:'Find an ingredient'});
+  const ingredientDetails = ingredients.getByRole('region',{name:'Selected ingredient information'});
+  assert.match(await ingredientToggle.innerText(),/5 main ingredients · 12 additives/);
+  assert.equal(await search.isVisible(),false);
+  await ingredientToggle.press('Enter');
+  assert.equal(await ingredientToggle.getAttribute('aria-expanded'),'true');
+  await search.waitFor();
+  await ingredientDetails.getByRole('heading',{level:4}).waitFor();
+  assert.equal(await ingredients.getByRole('button',{name:/Show (all|fewer) ingredients/}).count(),0);
   const ingredientPanel = ingredients.locator('.detail-panels');
+  assert.equal(await ingredientPanel.evaluate((element)=>getComputedStyle(element).gridTemplateColumns.split(' ').length),2);
   const ingredientHeight = await ingredientPanel.evaluate((element)=>element.offsetHeight);
   const ingredientMenu = ingredients.locator('.detail-choices');
   assert.ok(await ingredientMenu.evaluate((element)=>element.scrollHeight>element.clientHeight));
   await ingredientMenu.evaluate((element)=>{element.scrollTop=150;});
   assert.ok(await ingredientMenu.evaluate((element)=>element.scrollTop)>0);
-  assert.equal(await ingredients.getByRole('region',{name:'Selected ingredient information'}).evaluate((element)=>element.scrollTop),0);
+  assert.equal(await ingredientDetails.evaluate((element)=>element.scrollTop),0);
   const ingredientButtons = ingredientMenu.getByRole('button');
   const noOverlap = () => ingredientButtons.evaluateAll((cards)=>cards.slice(1).every((card,i)=>
     card.getBoundingClientRect().top >= cards[i].getBoundingClientRect().bottom + 4));
@@ -199,13 +209,21 @@ try {
   const beforeUp = await main.evaluate((el)=>el.scrollTop);
   await page.mouse.wheel(0,-300);
   await page.waitForFunction((value)=>document.querySelector('main').scrollTop<value,beforeUp);
-  const search = ingredients.getByRole('searchbox',{name:'Find an ingredient'});
   await search.fill('acacia gum');
   await ingredients.getByRole('heading',{name:'Gum arabic'}).waitFor();
   await search.fill('INS-133');
   await ingredients.getByRole('heading',{name:'Brilliant blue FCF'}).waitFor();
+  await ingredientDetails.getByText('Why it’s used',{exact:true}).waitFor();
+  assert.ok(await ingredientDetails.getByRole('link').count()>0);
   await ingredients.getByText('Label evidence',{exact:true}).click();
-  assert.match(await ingredients.getByRole('region',{name:'Selected ingredient information'}).innerText(),/Photo 1/);
+  assert.match(await ingredientDetails.innerText(),/Photo 1/);
+  await ingredientToggle.click();
+  assert.equal(await ingredientToggle.getAttribute('aria-expanded'),'false');
+  assert.equal(await search.isVisible(),false);
+  assert.equal(await ingredientDetails.isVisible(),false);
+  await ingredientToggle.click();
+  assert.equal(await search.inputValue(),'INS-133');
+  await ingredientDetails.getByRole('heading',{name:'Brilliant blue FCF'}).waitFor();
   await search.fill('zzzzzz');
   await ingredients.getByText(/No matching scanned ingredients/).waitFor();
   assert.equal(await ingredientPanel.evaluate((element)=>element.offsetHeight),ingredientHeight);
@@ -213,11 +231,23 @@ try {
   await theme.selectOption('light');
   assert.equal(await safety.evaluate((element)=>getComputedStyle(element).backgroundColor),'rgb(255, 249, 233)');
 
-  for (const width of [320,390]) {
+  const languageSelect = page.getByRole('combobox',{name:/^(Language|भाषा|ભાષા)$/});
+  for (const [width,lang,color] of [[320,'hi','dark'],[390,'gu','light']]) {
     await page.setViewportSize({width,height:780});
-    assert.equal(await panels.evaluate((element)=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
+    await languageSelect.selectOption(lang);
+    await page.getByLabel(translate(lang,'Colour theme')).selectOption(color);
+    const localizedToggle = ingredients.getByRole('button',{name:new RegExp(translate(lang,'Ingredient Intelligence'))});
+    await localizedToggle.click();
+    await localizedToggle.click();
+    const localizedSearch = ingredients.getByRole('searchbox',{name:translate(lang,'Find an ingredient')});
+    await localizedSearch.fill('INS-133');
+    await ingredientDetails.getByRole('heading',{name:'Brilliant blue FCF'}).waitFor();
+    const localizedNutrition = page.getByRole('region',{name:translate(lang,'Nutrition'),exact:true});
+    assert.equal(await localizedNutrition.locator('.detail-panels').evaluate((element)=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
+    assert.equal(await ingredientPanel.evaluate((element)=>getComputedStyle(element).gridTemplateColumns.split(' ').length),1);
     assert.ok(await main.evaluate((element)=>element.scrollWidth <= element.clientWidth));
   }
+  await languageSelect.selectOption('en');
   await page.getByRole('button',{name:'Open navigation'}).click();
   await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Home'}).click();
   await page.getByRole('heading',{name:/Know your food/}).waitFor();

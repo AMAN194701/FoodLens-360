@@ -282,6 +282,32 @@ test('workerd keeps prompt-like text, fabricated table rows and recovery overrid
   } finally {await app.runtime.dispose();}
 });
 
+test('recovery of rejected nutrition stays inside the shared quota with reserved extraction capacity',async t=>{
+  const root=await directory(t);
+  const calls=[];
+  const limits={...policy,project:caps({day:3}),models:{[model]:caps({day:3})}};
+  const app=await start(root,limits,dispatchFixtures(calls,{respond(stage){
+    if (stage==='extract') return envelope(labelBatch(labelPhoto({nutritionTables:[{
+      headings:['Per 100 g'],headingEvidence:'Per 100 g',rows:[{label:'Protein',unit:'g',cells:['6.7'],evidence:'Protein g 67'}],
+    }]})));
+    if (stage==='recover') return envelope({photos:[{photo:1,nutrientStatements:[labelNutrient('Protein','6.7','g')]}]});
+  }}));
+  try {
+    const first=await post(app.a,'scan');
+    assert.equal(first.status,200);
+    assert.deepEqual((await first.json()).nutrients.map(({value,capture})=>[value,capture]),[[6.7,'nutrition_recovery']]);
+    const second=await post(app.b,'scan');
+    assert.equal(second.status,200);
+    const withheld=await second.json();
+    assert.deepEqual(withheld.nutrients,[]);
+    assert.equal(withheld.nutritionEvidenceRejected,true);
+    assert.deepEqual(calls,['extract','recover','extract']);
+    const ledger=await app.db();
+    const rows=await ledger.exec("SELECT used FROM counters WHERE scope = 'project' AND kind = 'day'");
+    assert.deepEqual(rows,[{used:3}]);
+  } finally {await app.runtime.dispose();}
+});
+
 test('quota cooldown suppresses summary and other routes, then operator shutdown persists without a public endpoint',async t=>{
   const root=await directory(t);
   const calls=[];
@@ -293,6 +319,10 @@ test('quota cooldown suppresses summary and other routes, then operator shutdown
     const cooled=await post(app.b,'planner');
     assert.equal(cooled.status,429);
     assert.ok(Number(cooled.headers.get('Retry-After'))<=12);
+    const cooldownReply=await cooled.json();
+    assert.equal(cooldownReply.code,'gemini_quota');
+    assert.match(cooldownReply.error,/Gemini is temporarily limiting requests/);
+    assert.deepEqual(calls,['extract','recover']);
     assert.equal((await app.a.fetch(`${origin}/api/quota/control`,{method:'POST',body:'{"halted":true}'})).status,404);
     assert.equal((await app.ledger('control',{halted:true})).status,204);
     await app.runtime.dispose();

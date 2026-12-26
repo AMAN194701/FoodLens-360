@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dispatchGemini, GeminiQuotaError, model } from '../worker/gemini-dispatch.ts';
 import { nextQuotaDay, parseQuotaPolicy, retrySeconds } from '../worker/gemini-quota-policy.ts';
-import worker from '../worker/index.ts';
+import worker, { handleRequest } from '../worker/index.ts';
+import { jpegBytes } from './image-fixtures.mjs';
+import { defaultIntake } from '../shared/planner.ts';
+import { buildPlannerApiPayload } from '../shared/planner-engine.ts';
 
 const cap={minute:5,day:25,concurrent:3};
 const calls={...cap,primaryReserve:{minute:1,day:2,concurrent:1}};
@@ -52,4 +55,53 @@ test('the public Worker fails closed without a ledger and does not expose operat
     assert.equal(response.headers.get('Cache-Control'),'no-store');
   }
   assert.equal((await worker.fetch(new Request('https://phase2.test/control',{method:'POST',body:'{"halted":true}'}),{})).status,404);
+});
+
+test('the Scanner and Planner distinguish local limits, Gemini throttling and provider unavailability', async () => {
+  const origin = 'http://localhost:8787';
+  const expires = () => Date.now() + 50_000;
+  const env = {
+    GEMINI_API_KEY: 'synthetic', GEMINI_ENABLED: 'true', GEMINI_APP_ORIGIN: origin,
+    GEMINI_QUOTA_SCOPE: 'test', GEMINI_CLIENT_HMAC_KEY: 'synthetic-quota-fixture-only-value',
+  };
+  for (const path of ['/api/packaged-food/analyze', '/api/planner']) {
+    const request = () => {
+      if (path === '/api/planner') return new Request(origin + path, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildPlannerApiPayload(defaultIntake())),
+      });
+      const body = new FormData();
+      body.append('images', new Blob([jpegBytes], { type: 'image/jpeg' }), 'fixture.jpg');
+      return new Request(origin + path, { method: 'POST', body });
+    };
+    for (const [blockedOperation, reason, status, upstreamStatus, code, message, retry] of [
+      ['admit', undefined, 429, undefined, 'analysis_rate_limited', /FoodLens.*local.*request limit/i, '25'],
+      ['reserve', undefined, 429, undefined, 'analysis_rate_limited', /FoodLens.*local.*request limit/i, '25'],
+      ['admit', 'provider_cooldown', 429, undefined, 'gemini_quota', /Gemini.*temporarily limiting requests/i, '25'],
+      [undefined, undefined, 429, 429, 'gemini_quota', /Gemini.*temporarily limiting requests/i, '45'],
+      [undefined, undefined, 503, 503, 'gemini_unavailable', /Gemini is temporarily unavailable/i, null],
+    ]) {
+      let providerCalls = 0;
+      let cooldowns = 0;
+      const quota = { idFromName: () => 'local', get: () => ({ async fetch(url) {
+        const operation = new URL(url).pathname.slice(1);
+        if (operation === blockedOperation) return Response.json({ retryAfter: 25, reason }, { status: 429 });
+        if (operation === 'admit' || operation === 'reserve') return Response.json({ expires: expires() });
+        if (operation === 'cooldown') cooldowns++;
+        return new Response(null, { status: 204 });
+      } }) };
+      const response = await handleRequest(request(), { ...env, GEMINI_QUOTA: quota }, async () => {
+        providerCalls++;
+        assert.ok(upstreamStatus);
+        return new Response(null, { status: upstreamStatus, headers: upstreamStatus === 429 ? { 'Retry-After': '45' } : {} });
+      });
+      const body = await response.json();
+      assert.equal(response.status, status);
+      assert.equal(body.code, code);
+      assert.match(body.error, message);
+      assert.doesNotMatch(body.error, /free.tier|daily quota/i);
+      assert.equal(response.headers.get('Retry-After'), retry);
+      assert.equal(providerCalls, upstreamStatus ? 1 : 0);
+      assert.equal(cooldowns, upstreamStatus === 429 ? 1 : 0);
+    }
+  }
 });

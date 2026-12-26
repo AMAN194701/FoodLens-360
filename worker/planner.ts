@@ -20,13 +20,12 @@ const instructions = [
   'Output ONLY JSON matching the schema. Do not invent meal IDs or nutrition claims.',
 ].join(' ');
 
-function reply(body: unknown, status: number, retry?: string) {
+function reply(body: unknown, status: number) {
   return Response.json(body, {
     status,
     headers: {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
-      ...(retry ? { 'Retry-After': retry } : {}),
     },
   });
 }
@@ -38,7 +37,7 @@ export async function handlePlanner(
   admit = quota,
   meter?:GeminiMeter,
 ) {
-  if (request.method !== 'POST') return reply({ error: 'Use POST for planner requests.' }, 405, undefined);
+  if (request.method !== 'POST') return reply({ error: 'Use POST for planner requests.' }, 405);
   const origin = request.headers.get('Origin');
   if (request.headers.get('Sec-Fetch-Site') === 'cross-site' || (origin && origin !== new URL(request.url).origin)) {
     return reply({ error: 'Open the FoodLens workspace to personalize meal plans.' }, 403);
@@ -77,9 +76,9 @@ export async function handlePlanner(
   }
 
   if (!input) return reply({ error: 'Invalid planner options or candidate meals.' }, 400);
-  if (!key?.trim()) return reply({ error: 'Gemini is unavailable. Your local meal plan is still ready.' }, 503);
+  if (!key?.trim()) return quotaReply(new GeminiQuotaError(503), 'planner');
   const wait = meter ? 0 : admit((request.headers.get('CF-Connecting-IP') ?? 'shared').slice(0, 64));
-  if (wait) return reply({ error: 'Planner request limit reached.' }, 429, String(wait));
+  if (wait) return quotaReply(new GeminiQuotaError(429, wait), 'planner');
 
   const permittedIds = input.permittedMeals.map((m) => m.id);
   const permittedSet = new Set(permittedIds);
@@ -118,7 +117,7 @@ export async function handlePlanner(
         },
       }),
     },async (response)=>({status:response.status,ok:response.ok,rawOutput:response.ok ? await response.text() : ''}),meter);
-    if (status === 503) return reply({ error: 'Gemini is temporarily unavailable. Using your local plan.' }, 503);
+    if (status === 503) return reply({ code: 'gemini_unavailable', error: 'Gemini is temporarily unavailable. Your local meal plan is still ready.' }, 503);
     if (!ok) return reply({ error: 'Gemini is unavailable. Using your local plan.' }, 502);
     const data = asRecord(JSON.parse(rawOutput));
     const candidate = Array.isArray(data?.candidates) ? asRecord(data.candidates[0]) : undefined;
@@ -132,8 +131,7 @@ export async function handlePlanner(
     return schedule ? reply(schedule, 200) : reply({ error: 'Gemini returned an unusable meal schedule.' }, 502);
   } catch (error) {
     if (error instanceof BodyLimitError) return reply({ error: 'Gemini returned an oversized response.' }, 502);
-    if (error instanceof GeminiQuotaError) return quotaReply(error,error.status===429 ? 'Gemini quota reached.'
-      : 'Gemini is unavailable. Using your local plan.');
+    if (error instanceof GeminiQuotaError) return quotaReply(error, 'planner');
     return reply({ error: 'Gemini personalization is unavailable.' }, signal.aborted ? 504 : 502);
   }
 }

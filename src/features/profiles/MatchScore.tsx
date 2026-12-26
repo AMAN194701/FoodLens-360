@@ -65,7 +65,11 @@ export function MatchScore({ result, goals, manual, setManual }: {
             {match.status === 'scored' ? (
               <p><strong>{match.score} out of 100</strong>{fromEntry ? ` · ${uiText('Provisional · Based on your entered values')}`
                 : match.provisional && ` · Provisional — ${uiText('Based on incomplete information')}`} · {uiText(scoreBasisLabels[match.basis])}{limited && ` · Lower end of the possible range (${match.range.join('–')})`}</p>
-            ) : <p><strong>{uiText("Insufficient information.")}</strong> {fromEntry ? uiText('Enter the remaining amounts on one basis to see a Match Score.') : match.reason}</p>}
+            ) : <p><strong>{uiText("Insufficient information.")}</strong> {fromEntry
+              ? uiText('Enter the remaining amounts on one basis to see a Match Score.')
+              : result.nutritionEvidenceRejected && !match.completeness.count
+                ? uiText('We left out the nutrition amounts because they did not pass the label evidence checks.')
+                : match.reason}</p>}
           </div>
         </div>
       </div>

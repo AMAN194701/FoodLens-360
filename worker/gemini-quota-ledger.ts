@@ -88,7 +88,9 @@ export class GeminiQuotaLedger {
   private gate(now:number) {
     const state=Array.from(this.storage.sql.exec<{halted:number;cooldown:number}>('SELECT halted,cooldown FROM control WHERE id=1'))[0]!;
     if (!this.enabled || !this.policy || state.halted) return failure(503);
-    if (state.cooldown>now) return failure(429,Math.ceil((state.cooldown-now)/1000));
+    if (state.cooldown>now) return Response.json({
+      retryAfter:Math.ceil((state.cooldown-now)/1000),reason:'provider_cooldown',
+    },{status:429});
   }
 
   private providerBlocked(model:string,primary:boolean,scope:string,windows:Window[],now:number) {

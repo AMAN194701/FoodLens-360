@@ -30,6 +30,8 @@ The policy has `client` and `ingress` limits for admitted HTTP requests, a `proj
 
 The public Worker exposes no administrative route. Operators can disable the Worker binding flag or use a separately authorized, private Durable Object binding to send `POST /control` with `{"halted":true}` to the same object. Only a separately authorized operator may clear that persistent flag. Verify the private control path during staging. Do not roll back to a provider-enabled build that can dispatch outside the ledger. Exhausted or unavailable ledger operations leave Gemini closed and the existing local tools available.
 
+An app-side request or budget limit returns `analysis_rate_limited`. A Gemini HTTP 429 and subsequent requests blocked by its shared cooldown return `gemini_quota` with wording about provider throttling. Both retain `Retry-After`. Temporary unavailability uses `gemini_unavailable`. The Worker does not claim its own limits, or every upstream 429, indicate an exhausted Google free-tier quota.
+
 Configure WAF admission on the two active inference routes during approved staging. The Worker supports an optional `GEMINI_BURST` rate-limit binding as a regional prefilter. Choose thresholds and the binding namespace for the target account before enabling it. The SQLite ledger supplies strict shared enforcement independently of those regional controls. Leave public alternate Worker URLs disabled and preserve the directly routed Cloudflare client-IP header. Production edge configuration, free-tier CPU and operation headroom, alerting, and hosted operator access still require verification.
 
 ### SEC-03 upload and provider response limits
