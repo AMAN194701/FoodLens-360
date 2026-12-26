@@ -1,111 +1,252 @@
 # FoodLens 360
 
-FoodLens 360 is a proposed AI-powered food intelligence ecosystem for Tech Expo 2027 and potential startup development. It helps people understand packaged foods, compare options, and plan household groceries.
+FoodLens 360 helps shoppers read packaged-food labels, compare products on consistent quantities, and plan meals around household preferences. Labels use different serving sizes, units, ingredient names, and advisory wording. FoodLens keeps the original evidence visible and explains which comparisons the available readings support.
 
-## Product scope
+Choose a photo scan for online, AI-assisted transcription or enter the label yourself for on-device analysis. Guest mode needs no account or API key. **Public release is on hold** pending independent label validation, hosted checks, and operational sign-off. [Release readiness](docs/RELEASE_READINESS.md)
 
-- Scan packaged foods by barcode or label photo, compare products, and see allergen warnings.
-- Personalize food scores, compare costs, and suggest options within a budget.
-- Manage family profiles and ask an evidence-grounded Nutrition Coach about packaged foods and saved records. English, Hindi and Gujarati are available for supported parts of the interface.
+[Quick start](#quick-start) · [Architecture](#architecture) · [Offline use](#online-and-offline) · [Security and privacy](#security-and-privacy) · [Testing](#testing-and-verification)
 
-A **Verified label** value has been checked against a readable label for the exact product variant and serving basis. It represents what the label declares. **Estimated** nutrition comes from reference data, portions, recipes, or model inference. Estimates show their assumptions and a range when supported. Missing values appear as **Unknown**.
+## What you can do
 
-## Tech Expo 2027
+| Feature | Current behavior |
+| --- | --- |
+| **Food Scanner** | Capture or upload up to five photos of one package, or enter the label manually. Review nutrition, product highlights, ingredients, food additives, allergens, and package warnings alongside the available evidence. |
+| **Ingredient Intelligence** | Open a searchable ingredient and additive list with source quotes, cited explanations, and context for recognized INS/E codes. Unidentified ingredients retain their printed wording. |
+| **Match Score and household profiles** | Switch between local profiles with different goals and allergies. Scores and separate allergy warnings recalculate on-device without another scan. |
+| **Product Comparison** | Compare up to four saved, scanned, or manually entered products on compatible bases. See ingredient differences, package warnings, and entered prices. Printed MRP stays separate from your purchase price. |
+| **Scan History and drafts** | Reopen saved analyses, edit a manual entry in place, or explicitly save a photo draft to analyze later. |
+| **Marketing Claim Verification** | Compare printed claims with available label evidence under a documented subset of Indian rules. Results cite the applicable rule and show uncertainty. |
+| **AI Nutrition Coach** | Build a seven-day Indian meal plan locally with household filters, meal swaps, and A4 PDF export. Optional Gemini scheduling requires separate consent and an enabled Worker. |
+| **Optional accounts and languages** | Use guest mode or configure Supabase email sign-in and selective sync. English, Hindi, and Gujarati interface strings are bundled. Hindi and Gujarati coverage is partial, and original label text is kept as printed. |
 
-The proposed demo covers a packaged-food scan with barcode and label review, ingredient intelligence, profile-specific warnings, and comparison. The app uses React, TypeScript, and Tailwind CSS, with a Cloudflare Worker for Gemini label extraction.
+**Experimental and retained work.** Automatic offline image recognition is deferred. The Scanner can transcribe visible barcode digits from a photo, and the Worker still has an Open Food Facts catalogue endpoint. The Scanner alternatives panel has been removed. The Smart Grocery Basket, Nutrition Dashboard and diary, and free-text Coach endpoint are retired. Historical code, tests, and database migrations can still refer to them. [Roadmap](docs/ROADMAP.md) · [Offline OCR notes](docs/OFFLINE_ARCHITECTURE.md#pending-scan-flow)
 
-## Run the frontend locally
+## Architecture
 
-Use Node.js 22.12 or newer and npm. Run these commands from the repository root.
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| Browser UI | React, TypeScript, React Router, Tailwind CSS, Vite | Responsive interface, routing, local analysis, and production bundling |
+| Offline and device state | Service worker, Cache Storage, IndexedDB, `localStorage` | Cache the public app shell, store private drafts separately, and keep workspace records on the device |
+| API and quota enforcement | Cloudflare Workers, Wrangler, SQLite-backed Durable Object | Same-origin APIs, bounded upload processing, and shared Gemini admission and usage accounting |
+| Optional inference | Gemini API, `gemini-3.1-flash-lite` | Structured label transcription, optional recovery and highlight ordering, and opt-in meal scheduling |
+| Optional accounts | Supabase Auth and PostgreSQL | PKCE sign-in, account-scoped data, row-level security (RLS), and revision-checked sync |
+| Verification | Node test runner, local workerd/Miniflare, Playwright with Chromium | Check deterministic rules, mock provider responses, and exercise the built app and offline behavior |
+
+```mermaid
+flowchart LR
+    Browser["React workspace"] --> Rules["Deterministic rules and bundled references"]
+    Browser --> Device["Device storage and public shell cache"]
+    Browser -->|"Photo scan or opted-in scheduling"| Worker["Same-origin Cloudflare Worker"]
+    Worker --> Ledger["SQLite Durable Object"]
+    Worker --> Gemini["Gemini API"]
+    Worker -->|"Catalogue route"| OFF["Open Food Facts"]
+    Browser -->|"Optional sign-in and selected sync"| Supabase["Supabase Auth and PostgreSQL"]
+```
+
+[Architecture and data contracts](docs/ARCHITECTURE.md) · [Comparison](docs/COMPARISON.md) · [Planner](docs/AI_NUTRITION_COACH.md) · [Localization](docs/MULTILINGUAL_SUPPORT.md)
+
+### From package photo to analysis
+
+```mermaid
+flowchart LR
+    Upload["Capture or choose photos"] --> Submit["Explicit submission and browser re-encoding"]
+    Submit --> Checks["Worker admission and image checks"]
+    Checks --> Read["Gemini transcribes fields and quotes"]
+    Read --> Normalize["Validate quotes, units, column order and photo references"]
+    Normalize -->|"When eligible"| Recover["Bounded nutrition recovery"]
+    Recover --> Result["Source-attributed readings and conflicts"]
+    Normalize --> Result
+    Result --> Review["Local summary, nutrition, Match Score and allergy warnings"]
+```
+
+- **Gemini transcribes.** It returns structured package details, nutrient rows, ingredients, allergen statements, and source quotes. Recovery may fill supported gaps using the same checks. Optional highlight ordering receives only IDs and categories of already-supported points. The meal planner sends only a meal count and locally filtered catalogue IDs, with slots added by the Worker.
+- **FoodLens validates and calculates.** It checks product identity, photo references, and consistency between transcribed values and quotes. It keeps printed reference percentages such as % RDA separate from nutrient amounts and withholds contradictory readings from scoring. Unit and serving conversions require compatible measurements. AI quotes are consistency-checked transcriptions. Comparing them with the original package is a separate check.
+- **The Match Score measures preference fit.** The browser applies documented weights to usable readings on one compatible basis: per 100 g, per 100 mL, or per serving. Completeness is the share of active criterion weight covered by usable evidence. Missing criteria cannot improve the score. Limited evidence may produce a provisional score or withhold it entirely. Any score from manual entry is provisional. The score is a shopping heuristic without clinical validation.
+- **Allergy warnings are separate.** A local matcher recognizes supported English, Hindi, and Gujarati terms regardless of display language. It separates ingredients and direct declarations from possible cross-contact, flags uncertain evidence, and never treats a missing declaration as proof of absence. Check the pack for allergy decisions.
+
+[Product summary](docs/PRODUCT_SUMMARY.md) · [Match Score rules](docs/MATCH_SCORE.md) · [Allergen matching](docs/ALLERGEN_MATCHING.md) · [Extraction regression and replay](docs/NUTRITION_EXTRACTION_REGRESSION.md)
+
+### Data and reference sources
+
+| Source | How FoodLens uses it | Coverage and limits |
+| --- | --- | --- |
+| Package photos and manual entries | Primary inputs for product analysis. Readings retain their source, units, and declared basis. | Photos depend on capture quality and transcription. Manual entries are attributed to the user. Missing amounts stay unknown. |
+| [Nutrient reference notes](shared/nutrient-knowledge.ts) | Local explanations cite FDA label guidance, NIH Office of Dietary Supplements fact sheets, and MedlinePlus. | The bundled notes cover selected nutrients. They supply context rather than values missing from a product label. |
+| [Ingredient and additive knowledge](docs/INGREDIENT_INTELLIGENCE.md) | Curated names and INS/E identities reference Codex, FAO/WHO JECFA, and agency assessments such as EFSA and FDA where relevant. | A listed identity rarely establishes dose or exposure. Regulatory decisions can vary by jurisdiction. |
+| [FSSAI claims rules](docs/CLAIM_VERIFICATION.md) | Versioned checks use documented Indian regulations and applicable reference values. | Coverage is rule-specific, with partial or insufficient results where context is missing. |
+| [Indian meal catalogue](shared/planner-catalog.ts) | Curated dishes and estimates based on ICMR–NIN dietary guidance and Indian Food Composition Tables references. | Nutrients and costs are planning estimates. Portions, recipes, and household prices vary. |
+| [Open Food Facts](docs/ALTERNATIVE_RECOMMENDATIONS.md#licensing-and-limitations) | The retained API can look up barcodes or India-tagged categories and return attributed community records. | Records may be incomplete or stale. Review database and image reuse terms separately before redistribution. |
+
+## Online and offline
+
+Open the production build once while connected so the app shell and bundled references can be cached. The development server does not register the service worker. A supported browser can install the app from a secure origin, including localhost for testing. [PWA guide](docs/PWA.md)
+
+| Capability | Offline after caching | When a connection is needed |
+| --- | --- | --- |
+| Manual entry, analysis, and history editing | Yes, in the current local workspace | Initial app download and updates |
+| Saved results, comparisons, profile checks, and claim reviews | Yes, for available device records | An account workspace whose session has expired needs sign-in again |
+| New photo capture and explicit draft saving | Yes, on supported browsers with permission | Submit photos for Gemini extraction or recovery |
+| Local meal planning, saved plans, swaps, and PDF export | Yes | Optional consent-gated Gemini scheduling |
+| Account signup, sign-in, recovery, and sync | Existing device data stays local | Supabase requests |
+| Catalogue API and external references or product images | Depends on previously available data or browser cache | New external lookups and uncached content |
+
+<details>
+<summary>Manual-entry workflow</summary>
+
+```mermaid
+flowchart LR
+    Cached["Cached app shell"] --> Enter["Choose a basis and enter label values"]
+    Enter --> Validate["Local validation preserves bounds, zeros and unknowns"]
+    Validate --> Analyze["Local result with manual attribution"]
+    Analyze -->|"Scanner"| History["Save or edit a device history record"]
+    Analyze -->|"Comparison"| Compare["Add to the local comparison"]
+```
+
+Use **Enter label values** in the Scanner or when adding a comparison product. Enter a serving size and unit for per-serving labels. **Entered by you** identifies the evidence. Direct allergens and cross-contact are entered separately. Missing allergen statements remain **Not verified. Check the pack.** Manual results show **No claims entered**. Reconnecting never starts a queued photo upload. [Offline architecture](docs/OFFLINE_ARCHITECTURE.md#manual-label-entry)
+
+</details>
+
+## Security and privacy
+
+Profiles, drafts, scan records, and meal plans are local by default. The browser stores pending photo drafts in IndexedDB only after an explicit save. Supabase sync sends only selected groups when requested and excludes photos and thumbnails. Signing in does not import guest records. Account deletion requests require an authorized operator. Browser storage, including session tokens when accounts are enabled, remains accessible to the browser. FoodLens does not add its own at-rest encryption. [Authentication](docs/AUTHENTICATION.md) · [Sync and conflicts](docs/CLOUD_SYNC.md) · [Schema and access model](docs/DATABASE_SCHEMA.md#access-model)
+
+Package photos can contain visible personal information even after metadata stripping. Frame only the package. Household profiles, account identifiers, and raw planner intake stay out of Gemini requests. Review the applicable Gemini terms for audience, regions, and data handling before enabling inference. Unpaid use may allow submitted content and outputs to be reviewed and used for product improvement. [Provider data and deployment approval](docs/DEPLOYMENT_RUNBOOK.md#sec-05-provider-data-and-deployment-approval)
+
+| Control | Implemented in this branch | Verification boundary |
+| --- | --- | --- |
+| **SEC-01 / SEC-04** | Lockfile pins the patched Vite version used by this branch. Dev and preview bind to localhost by default. Build-time validation restricts public variables and rejects privileged Supabase credentials. | Local configuration, build, and automated tests |
+| **SEC-02** | SQLite ledger enforces request and call budgets, concurrency, primary extraction reserves, provider cooldown, and a private halt. Invalid configuration or an unavailable ledger blocks inference. The ledger retains pseudonymous, expiring client counters and leases. | Local multi-Worker and restart tests. Hosted binding, edge admission, alerts, and capacity remain open. |
+| **SEC-03 / SEC-05** | Bounded image and response handling, server-side image structure and limit checks, metadata stripping, minimized Planner payload, and default-disabled inference. | Mocked payload and limit tests. Representative devices, Worker resource headroom, and hosted provider approval remain open. |
+| **SEC-06** | Treat package text as untrusted data. Validate evidence, avoid recovery overrides, and keep unsupported amounts and uncertain allergens out of conclusions. | Authored and captured-response replay. Live transcription and independent bilingual label review remain open. |
+| **SEC-07** | Production CSP and security headers for pages and assets. API responses use a document-denying policy and bypass the public shell cache. | Local Wrangler and Chromium verified. Hosted HTTPS header delivery, redirects, and rollout remain open. |
+| **Database and sessions (SEC-08 / SEC-09 pending)** | Owner-only RLS, revision-checked mutation RPCs, workspace isolation, and explicit sync. | Hosted Auth, permissions, and deletion still need validation. Legacy basket and diary RPC hardening and browser-session hardening remain pending. |
+
+<details>
+<summary>API admission and Gemini quota flow</summary>
+
+```mermaid
+flowchart TD
+    Request["Same-origin Scanner or Planner POST"] --> Gate["Check origin, enablement and quota configuration"]
+    Gate --> Admit["Ledger admits request and grants a lease"]
+    Admit --> Body["Read and validate bounded input"]
+    Body --> Reserve["Reserve each dispatch from project and model budgets"]
+    Reserve --> Provider["Gemini extraction, recovery, ordering or scheduling"]
+    Provider --> Result["Bound response reads and validate returned data"]
+    Gate -->|"Unavailable"| Reject["Stop provider work and keep local options available"]
+    Admit -->|"Request cap or cooldown"| Reject
+    Reserve -->|"Call cap or primary reserve"| Reject
+    Provider -->|"HTTP 429"| Cooldown["Record shared provider cooldown"]
+```
+
+One scan can make separate calls for extraction, recovery, and highlight ordering. Each actual dispatch is counted. Primary extraction has reserved capacity ahead of the optional scan calls. The API distinguishes FoodLens limits, Gemini throttling, and temporary unavailability. A skipped optional call leaves the accepted scan or local plan usable. [Quota policy and operator controls](docs/DEPLOYMENT_RUNBOOK.md#sec-02-configuration-and-operator-controls) · [Upload and response limits](docs/DEPLOYMENT_RUNBOOK.md#sec-03-upload-and-provider-response-limits)
+
+</details>
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`src/`](src/) | App routes, components, feature UI, local scoring, and workspace state |
+| [`shared/`](shared/) | Validation contracts, nutrient and unit normalization, label evidence, and bundled knowledge and planner data |
+| [`worker/`](worker/) | API handlers, image validation, Gemini dispatcher, quota ledger, and catalogue adapter |
+| [`scripts/`](scripts/) and [`public/`](public/) | Build helpers, security header generation, service worker template, manifest, and app assets |
+| [`supabase/`](supabase/) | Local service configuration and forward migrations for accounts and stored datasets |
+| [`tests/`](tests/) and [`docs/`](docs/) | Unit, browser, integration, and replay fixtures, plus methodology and runbooks |
+
+## Quick start
+
+From a repository checkout, use **Node.js 22.12+** and npm. Start with guest mode. It supports manual analysis, local comparisons, and local meal planning without credentials.
 
 ```sh
 npm ci
-[ -f .dev.vars ] || (umask 077 && cp .dev.vars.example .dev.vars)
-```
-
-Create an API key for a free-tier project in [Google AI Studio](https://aistudio.google.com/api-keys). Open the local, Git-ignored `.dev.vars` file in your editor and set:
-
-```dotenv
-GEMINI_API_KEY="replace-with-your-key"
-```
-
-The Worker reads this key locally. Keep it out of frontend environment variables and version control. Photo analysis also requires the [SEC-02 Worker settings](docs/DEPLOYMENT_RUNBOOK.md#sec-02-configuration-and-operator-controls). Inference defaults to disabled. Manual entry works without those settings or an API key. Restart the Worker after editing `.dev.vars`.
-
-In the first terminal, start the Worker on `127.0.0.1:8787`.
-
-```sh
-npm run dev:worker
-```
-
-In a second terminal, start Vite.
-
-```sh
 npm run dev
 ```
 
-Open the URL printed by Vite, usually `http://localhost:5173`. Open **Food Scanner**, add one to five photos of the same package, and select **Check this food**. Include the front, nutrition table, and ingredients when possible. Include overlapping packaging details when submitting several photos. The Vite server proxies the analysis request to your local Worker.
+Open the URL printed by Vite, usually `http://localhost:5173`. To exercise offline behavior, run `npm run build` followed by `npm run preview`. Open the preview once and wait for the public shell to cache before disconnecting.
 
-The scanner accepts JPEG, PNG, and WebP photos up to 10 MB each before preparing them for submission. The live camera needs HTTPS or localhost and camera permission. Selected photos stay in the browser until you submit a packaged-food scan. The browser re-encodes them with generic filenames. The Worker strips identifying metadata and sends the package photos to Gemini for extraction and, when necessary, nutrient recovery. Summary ordering sends only point IDs and categories. Google may use unpaid submissions to improve its products and may have people review them. Use package-only photos. Hosted inference is disabled by default. [Provider conditions](docs/DEPLOYMENT_RUNBOOK.md#sec-05-provider-data-and-deployment-approval)
+### Environment configuration
 
-Each result opens with [label-based shopping guidance](docs/PRODUCT_SUMMARY.md) and a visible allergen and warning section. Select a nutrition category or ingredient to read it in the adjacent detail panel. On desktop the panels scroll independently. On smaller screens they stack. Each reading retains its source photo, and nutrient explanations link to nutrition references where available. When the declared serving size and measurement basis are compatible, use the nutrition basis buttons to view values per serving or per 100 g/mL. Calculated values are labeled and use the product portion alone. **As printed** retains preparation-specific measurements and label percentages.
+Use [`.env.example`](.env.example) for the optional browser configuration. The Worker loads local settings from ignored `.dev.vars`; [`.dev.vars.example`](.dev.vars.example) contains the key placeholder. Follow the [quota configuration guide](docs/DEPLOYMENT_RUNBOOK.md#sec-02-configuration-and-operator-controls) for the other required inference settings. Guest use needs neither file.
 
-Use **User Profile** to create separate local profiles with nutrition goals, allergies and custom notes. Change the active profile in the packaged-food scanner to update the personal label check without rescanning. Profiles and resized profile pictures are stored locally by default. Account sync is optional. Profiles are excluded from Worker requests to Gemini. Check the original package for any allergy.
+| Variable or binding | Where | Purpose |
+| --- | --- | --- |
+| `VITE_SUPABASE_URL` | Frontend build | Optional project origin. HTTPS for hosted setups or loopback HTTP for local development. |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Frontend build | Public Supabase key. A legacy public anonymous JWT is accepted with a loopback URL only. |
+| `VITE_SUPABASE_GOOGLE_ENABLED` | Frontend build | Optional flag to expose Google sign-in after configuring the provider in Supabase. |
+| `GEMINI_ENABLED` | Worker | Defaults to `false`. Set `true` only for an approved inference environment. |
+| `GEMINI_API_KEY`, `GEMINI_CLIENT_HMAC_KEY` | Worker secrets | Provider key and a separate stable random client-identifier secret of at least 32 characters. |
+| `GEMINI_APP_ORIGIN` | Worker | Exact admitted origin. For the local Vite proxy, use `http://127.0.0.1:8787`. |
+| `GEMINI_QUOTA_SCOPE`, `GEMINI_QUOTA_POLICY` | Worker | Stable provider project scope and JSON policy for client, ingress, project, and model limits. Use operator-approved ceilings and reserves. |
+| `GEMINI_QUOTA`, `GEMINI_BURST` | Worker bindings | Required SQLite Durable Object for inference. Optional regional rate-limit prefilter for approved deployments. |
 
-Use **Product Comparison** to compare two to four scanned packages. Select **Add to comparison** after a successful scan, or add a product directly on the comparison page. Comparison records stay in this browser. [Comparison methodology](docs/COMPARISON.md)
+Keep provider and administrative credentials outside frontend variables and source control. See the [Supabase setup guide](docs/SUPABASE_SETUP.md) for migrations, email setup, and exact redirect URLs.
 
-Choose Light, Dark or System in the header. The theme and sidebar preference stay in this browser. The sticky header and sidebar stay visible while the workspace scrolls. The homepage includes a looping illustrative review carousel and a footer that links to dedicated company, help, policy and channel-status pages. FAQs live in the information centre. Social marks are bundled from [Bootstrap Icons 1.13.1](https://github.com/twbs/icons/tree/v1.13.1) under the [included MIT license](public/brand/LICENSE.txt). The packaged-grocery hero uses an original generated image stored locally as WebP. Other tools are identified as previews with demonstration data.
+### Local Worker options
 
-Run `npm test` for the packaged-food checks with a simulated Gemini response. Run `npm run build` to type-check the frontend and Worker and create the frontend bundle in `dist/`.
-
-[Gemini model and free-tier details](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite) · [Cloudflare local secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
-
-Reusable components and the navigation shell live in `src/components/`, route views in `src/pages/`, and public page copy in `src/data/`.
-
-## Browser regression checks
-
-The optional browser test uses a local Chromium browser and the free `playwright-core` package. It runs against the production preview with a simulated scanner response and requires no Gemini credentials.
+- **Photo Scanner with Vite.** After configuring approved local inference, start `npm run dev:worker` in a separate terminal. Wrangler listens on `127.0.0.1:8787`, and Vite proxies the Scanner and catalogue routes. In **Food Scanner**, add the photo set and choose **Check this food**. Camera capture requires permission and a secure browser context.
+- **Combined app and API.** Build first, then run the staging template locally as shown below. Open `http://127.0.0.1:8787`. This serves `/api/planner` on the app origin as well as the Scanner and catalogue routes. The Vite development proxy does not route `/api/planner`. Local meal planning works in either setup.
 
 ```sh
 npm run build
-PLAYWRIGHT_MODULE=/absolute/path/to/playwright-core/index.mjs \
-CHROMIUM_PATH=/absolute/path/to/chrome node --experimental-strip-types tests/premium.browser.mjs
-# Use tests/comparison.browser.mjs for the Phase 6A browser checks.
+npm exec -- wrangler dev --config wrangler.deploy.jsonc --local --ip 127.0.0.1 --port 8787
 ```
 
-## Project documents
+| npm command | Purpose |
+| --- | --- |
+| `npm ci` | Install locked dependencies |
+| `npm run dev` | Start Vite for frontend development |
+| `npm run dev:worker` | Start the loopback Wrangler API Worker |
+| `npm run build` | Type-check and create `dist/`, including security headers and service worker |
+| `npm run preview` | Serve the built frontend locally with the generated asset headers |
+| `npm test` | Run the automated Node suite |
+| `npm run test:supabase` | Exercise real local Supabase Auth, Mailpit, and database permissions with synthetic accounts |
 
-- [Development standards](AGENTS.md)
-- [Product requirements](docs/PRD.md)
-- [System architecture](docs/ARCHITECTURE.md)
-- [Product comparison](docs/COMPARISON.md)
-- [FoodLens Match Score methodology](docs/MATCH_SCORE.md)
-- [Product summary rules](docs/PRODUCT_SUMMARY.md)
-- [Ingredient Intelligence](docs/INGREDIENT_INTELLIGENCE.md)
-- [Personalized allergen matching](docs/ALLERGEN_MATCHING.md)
-- [Development roadmap](docs/ROADMAP.md)
+## Testing and verification
 
-## Finding alternatives
+Local verification of implementation revision `d43aabc` used a guest production build and mocked external providers.
 
-After a scan, use **Find alternatives** to check saved scans and Open Food Facts for products with a better-supported match to your profile. Catalogue values are attributed and can be added to comparison. [How recommendations work](docs/ALTERNATIVE_RECOMMENDATIONS.md)
+| Check | Result | What it covers |
+| --- | --- | --- |
+| `npm test` | 277 passed | Normalization, scoring, multilingual allergens, privacy, storage, and API boundary regression tests |
+| `npm run build` | Passed | TypeScript, bundled app, asset security headers, and generated service worker |
+| Worker quota and routing integration | 12 passed | SQLite accounting, request bounds and recovery, API and SPA routing, and security headers in local workerd and Wrangler |
+| Guest Chromium regression suites | 11 passed | Scanner, comparison, Planner, saved history, claims, retired functionality, CSP, and cached/offline operation. Offline manual analysis produced zero requests. |
+| Supabase integration and signed-in browser suite | Not run in this pass | The Docker daemon was unavailable for the disposable local stack. Hosted Auth, OAuth, and sync were outside this run. |
 
-## Verifying marketing claims
+<details>
+<summary>Run the local integration and browser checks</summary>
 
-After a scan, open **Marketing Claim Verification** to see how printed claims compare with readable nutrition and ingredient evidence under reviewed Indian rules. The cards show calculations, uncertainty and source photos. [Claim verification methodology](docs/CLAIM_VERIFICATION.md)
+```sh
+npm test
+npm run build
+node --experimental-strip-types --test \
+  tests/gemini-quota.integration.mjs tests/worker-routing.integration.mjs
 
-## Planning meals
+# Use a locally installed Chromium or Chrome executable.
+CHROMIUM_PATH=/absolute/path/to/chrome node --experimental-strip-types --test \
+  tests/premium.browser.mjs tests/comparison.browser.mjs tests/manual-label.browser.mjs \
+  tests/offline.browser.mjs tests/offline-confirm.browser.mjs tests/coach.browser.mjs \
+  tests/claims.browser.mjs tests/cloud.guest.browser.mjs tests/alternatives.browser.mjs \
+  tests/grocery.browser.mjs tests/security-headers.browser.mjs
+```
 
-Use the **AI Nutrition Coach** meal planner to build a weekly plan around your goals, available foods, cooking access, allergies and budget. [Planner guide](docs/AI_NUTRITION_COACH.md)
+For database and signed-in browser checks, follow [local Supabase integration setup](docs/SUPABASE_SETUP.md#run-local-integration-tests). The [manual verification plan](docs/MANUAL_TEST_PLAN.md) is tracked separately. Fixture replays test validation and normalization, while future live scans still need independently reviewed labels.
 
-## Optional accounts and cloud sync
+</details>
 
-FoodLens can continue as a guest. To enable email accounts and opt-in sync, see the [Supabase setup guide](docs/SUPABASE_SETUP.md), [schema](docs/DATABASE_SCHEMA.md), [authentication](docs/AUTHENTICATION.md), and [cloud sync guide](docs/CLOUD_SYNC.md).
+## Deployment and next steps
 
-## AI Nutrition Coach (Personalized Meal Planner)
+[`wrangler.deploy.jsonc`](wrangler.deploy.jsonc) is a staging template. It serves the built SPA and public assets and sends `/api` traffic to the Worker first.
 
-Open **AI Nutrition Coach** to complete a three-step questionnaire and generate a seven-day Indian meal plan with multi-week rotation, swaps, practicality reviews and multilingual PDF export. Allergy, dietary and cooking checks and use of saved FoodLens scans happen locally. Optional Gemini scheduling requires explicit consent and sends the meal count and IDs and slots for the locally filtered catalogue choices. Saved plans remain in your browser workspace. [Coach & planner architecture](docs/AI_NUTRITION_COACH.md)
+1. For an approved staging deployment, prepare an environment-specific copy of the template with an isolated Worker and the intended root HTTPS origin. Use a separate database for account testing, apply the reviewed forward migrations, and configure the exact Auth redirects.
+2. Build with the staging public settings. Configure private Worker secrets and quota controls separately. Keep hosted inference disabled until the provider review is complete.
+3. Deploy only with the approved staging configuration. For example, if the operator saves that configuration as `wrangler.staging.jsonc`, run `npm exec -- wrangler deploy --config wrangler.staging.jsonc`.
+4. Follow the [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md#build-and-serve) to verify routing, security headers, account flows, and service-worker updates. Rehearse rolling back the frontend and Worker together.
 
-## Language, installation and offline use
+The [release gates](docs/RELEASE_READINESS.md#release-gates) prioritize independent multilingual label review and live extraction measurement, real-device camera and offline checks, hosted quota and HTTPS verification, consent and data handling review, and verified account deletion operations. The [roadmap](docs/ROADMAP.md) includes historical phases. Check the active app routes and release gates for current scope.
 
-Select **English**, **हिन्दी**, or **ગુજરાતી** at the top of the workspace. Original label text stays as printed. After opening the production build online once, supported pages and saved records can reopen offline. Save photos as a pending draft, then explicitly choose **Check this food** when connected. New Gemini analysis, broader catalogue discovery and cloud sync require a connection.
+## Author, acknowledgements, and license
 
-[Language coverage](docs/MULTILINGUAL_SUPPORT.md) · [Offline feature matrix](docs/OFFLINE_ARCHITECTURE.md#online-versus-offline) · [PWA installation and measured performance](docs/PWA.md)
+FoodLens 360 is developed by **Aman Kushwaha**. Thanks to the public reference publishers and Open Food Facts contributors whose work informs the features above, and to the maintainers of the libraries used in the project. Bootstrap Icons assets are distributed with their [MIT notice](public/brand/LICENSE.txt).
+
+The repository currently has no project-wide license file. Third-party notices and catalogue or reference-data terms apply to their respective materials. See [development standards](AGENTS.md) for repository conventions.
